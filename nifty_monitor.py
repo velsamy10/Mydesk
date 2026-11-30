@@ -508,6 +508,9 @@ def decide_signal(
             "strength": "Blocked",
             "reasons": why,
             "buyers_sellers": "Unknown",
+            "domination": payload.get("domination")
+            or (payload.get("aggregates") or {}).get("domination")
+            or {},
             "vwap_ctx": vwap_ctx,
             "iv": iv,
             "vix": vix,
@@ -663,8 +666,43 @@ def decide_signal(
             f"(≈Δ0.5 → CE ~{premium.get('est_ce_pnl_spot_up_50')} if spot +50)"
         )
 
-    if score >= 3:
+    # Near-touch bid/ask domination (far/parked L1 excluded upstream) — before call cut
+    dom = (
+        payload.get("domination")
+        or (payload.get("aggregates") or {}).get("domination")
+        or (payload.get("liquidity") or {}).get("domination")
+        or {}
+    )
+    bias = dom.get("bias") or "neutral"
+    bias_score = int(dom.get("bias_score") or 0)
+    if bias_score >= 2:
+        score += 1
+        reasons.append(f"Book domination: {dom.get('bias_label')}")
+    elif bias_score <= -2:
+        score -= 1
+        reasons.append(f"Book domination: {dom.get('bias_label')}")
+    elif dom.get("bias_label"):
+        reasons.append(f"Book domination: {dom.get('bias_label')}")
+    ce_dom_band = dom.get("ce") or {}
+    pe_dom_band = dom.get("pe") or {}
+    if ce_dom_band.get("label") and ce_dom_band.get("side") not in (None, "none"):
+        reasons.append(
+            f"CE near-touch L1: {ce_dom_band.get('label')} "
+            f"({ce_dom_band.get('bid_qty')}/{ce_dom_band.get('ask_qty')}, "
+            f"used {ce_dom_band.get('strikes_used')} skip far {ce_dom_band.get('strikes_skipped_far')})"
+        )
+    if pe_dom_band.get("label") and pe_dom_band.get("side") not in (None, "none"):
+        reasons.append(
+            f"PE near-touch L1: {pe_dom_band.get('label')} "
+            f"({pe_dom_band.get('bid_qty')}/{pe_dom_band.get('ask_qty')}, "
+            f"used {pe_dom_band.get('strikes_used')} skip far {pe_dom_band.get('strikes_skipped_far')})"
+        )
+    if buyers_sellers.startswith("Put writers") and bias in ("bearish", "mild_bearish"):
+        reasons.append("OI flow bullish but near-touch book leans bearish — caution")
+    elif buyers_sellers.startswith("Call writers") and bias in ("bullish", "mild_bullish"):
+        reasons.append("OI flow bearish but near-touch book leans bullish — caution")
 
+    if score >= 3:
         call, strength = "BUY CE", "Strong"
     elif score >= 2:
         call, strength = "BUY CE", "Moderate"
@@ -772,6 +810,7 @@ def decide_signal(
         "pe_chg": pe_chg,
         "liquidity": liq,
         "liquidity_warning": liquidity_warning,
+        "domination": dom,
         "vwap_ctx": vwap_ctx,
         "iv": iv,
         "iv_warning": iv_warning,
@@ -781,10 +820,14 @@ def decide_signal(
     }
 
 
-def build_snapshot(cfg: dict[str, Any] | None = None) -> dict[str, Any]:
+def build_snapshot(
+    cfg: dict[str, Any] | None = None,
+    prev_payload: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     """
     One-shot snapshot for local server or Vercel serverless.
     Always fetches fresh data (no background poll on Vercel).
+    prev_payload: optional prior chain (browser cache) so CE/PE Δsnap can populate.
     """
     c = dict(CFG)
     if cfg:
@@ -799,6 +842,13 @@ def build_snapshot(cfg: dict[str, Any] | None = None) -> dict[str, Any]:
     premium = None
     iv_baseline = None
     signal = None
+    # Prefer explicit prev, then last in-memory STATE (local process)
+    prev = prev_payload
+    if not (isinstance(prev, dict) and prev.get("strikes")):
+        with STATE_LOCK:
+            mem = STATE.get("payload")
+        if isinstance(mem, dict) and mem.get("strikes"):
+            prev = mem
     try:
         session = ist_session_status()
         payload = fetch_once(
@@ -807,6 +857,7 @@ def build_snapshot(cfg: dict[str, Any] | None = None) -> dict[str, Any]:
             int(c.get("step") or 50),
             int(c.get("max_stale") or 300),
             c.get("strike"),
+            prev_override=prev if isinstance(prev, dict) else None,
         )
         spot = payload.get("spot")
         try:
@@ -854,7 +905,7 @@ def build_snapshot(cfg: dict[str, Any] | None = None) -> dict[str, Any]:
             except Exception:
                 session = None
     return {
-        "updated_at": datetime.now().isoformat(timespec="seconds"),
+        "updated_at": datetime.now(IST).strftime("%Y-%m-%d %H:%M:%S IST"),
         "error": err,
         "payload": payload,
         "cpr": cpr,
@@ -1005,6 +1056,39 @@ HTML = r"""<!DOCTYPE html>
         <span>Strength</span><span id="strength">—</span>
         <span>Score</span><span id="score">—</span>
         <span>Buyers / sellers</span><span id="flow">—</span>
+        <span>Book bias</span><span id="domBias">—</span>
+      </div>
+    </section>
+    <section class="card span-4">
+      <h2>Bid / ask domination</h2>
+      <p style="margin:0 0 10px;color:var(--muted);font-size:0.82rem" id="domNote"></p>
+      <div class="kv">
+        <span>Bias</span><span id="domBiasFull">—</span>
+        <span>CE L1 (near)</span><span id="domCe">—</span>
+        <span>PE L1 (near)</span><span id="domPe">—</span>
+        <span>ATM CE / PE</span><span id="domAtm">—</span>
+        <span>Far quotes skipped</span><span id="domSkip">—</span>
+      </div>
+    </section>
+    <section class="card span-12">
+      <h2>Strike band — OI &amp; Change OI</h2>
+      <p style="margin:0 0 10px;color:var(--muted);font-size:0.82rem" id="snapNote"></p>
+      <div style="overflow-x:auto">
+        <table>
+          <thead>
+            <tr>
+              <th>Strike</th>
+              <th>CE OI</th>
+              <th>CE Δday</th>
+              <th>CE Δsnap</th>
+              <th>PE OI</th>
+              <th>PE Δday</th>
+              <th>PE Δsnap</th>
+              <th>PCR</th>
+            </tr>
+          </thead>
+          <tbody id="strikes"></tbody>
+        </table>
       </div>
     </section>
     <section class="card span-4">
@@ -1075,26 +1159,6 @@ HTML = r"""<!DOCTYPE html>
       </div>
     </section>
     <section class="card span-12">
-      <h2>Strike band — OI &amp; Change OI</h2>
-      <div style="overflow-x:auto">
-        <table>
-          <thead>
-            <tr>
-              <th>Strike</th>
-              <th>CE OI</th>
-              <th>CE Δday</th>
-              <th>CE Δsnap</th>
-              <th>PE OI</th>
-              <th>PE Δday</th>
-              <th>PE Δsnap</th>
-              <th>PCR</th>
-            </tr>
-          </thead>
-          <tbody id="strikes"></tbody>
-        </table>
-      </div>
-    </section>
-    <section class="card span-12">
       <h2>ATM / ITM liquidity — strike, order block, BAG / FAG</h2>
       <p style="margin:0 0 12px;color:var(--muted);font-size:0.85rem" id="liqNote"></p>
       <div style="overflow-x:auto">
@@ -1108,6 +1172,7 @@ HTML = r"""<!DOCTYPE html>
               <th>Ask×qty</th>
               <th>Sprd</th>
               <th>Liq</th>
+              <th>Dom</th>
               <th>Order block</th>
               <th>BAG</th>
               <th>FAG</th>
@@ -1140,6 +1205,7 @@ HTML = r"""<!DOCTYPE html>
               <th>CE BAG</th>
               <th>CE FAG</th>
               <th>CE liq</th>
+              <th>CE dom</th>
               <th>PE mny</th>
               <th>PE bid×qty</th>
               <th>PE ask×qty</th>
@@ -1148,6 +1214,7 @@ HTML = r"""<!DOCTYPE html>
               <th>PE BAG</th>
               <th>PE FAG</th>
               <th>PE liq</th>
+              <th>PE dom</th>
             </tr>
           </thead>
           <tbody id="liqStrikes"></tbody>
@@ -1167,6 +1234,39 @@ HTML = r"""<!DOCTYPE html>
 </div>
 <script>
 const $ = (id) => document.getElementById(id);
+const PREV_CHAIN_KEY = 'mydesk_prev_chain';
+function loadPrevSnapshot() {
+  try {
+    const raw = localStorage.getItem(PREV_CHAIN_KEY);
+    if (!raw) return null;
+    const obj = JSON.parse(raw);
+    return (obj && Array.isArray(obj.strikes) && obj.strikes.length) ? obj : null;
+  } catch (e) {
+    return null;
+  }
+}
+function savePrevSnapshot(payload) {
+  if (!payload || !Array.isArray(payload.strikes) || !payload.strikes.length) return;
+  if (payload.status && payload.status !== 'ok' && payload.status !== 'partial') return;
+  const slim = {
+    status: payload.status || 'ok',
+    fetched_at: payload.fetched_at || null,
+    chain_timestamp: payload.chain_timestamp || null,
+    spot: payload.spot,
+    aggregates: { pcr: (payload.aggregates || {}).pcr },
+    iv: payload.iv || null,
+    strikes: payload.strikes.map((r) => ({
+      strike: r.strike,
+      ce_oi: r.ce_oi,
+      pe_oi: r.pe_oi,
+      ce_ltp: r.ce_ltp,
+      pe_ltp: r.pe_ltp,
+      ce_iv: r.ce_iv,
+      pe_iv: r.pe_iv,
+    })),
+  };
+  try { localStorage.setItem(PREV_CHAIN_KEY, JSON.stringify(slim)); } catch (e) { /* ignore quota */ }
+}
 function chgClass(v) {
   if (v === null || v === undefined || Number.isNaN(Number(v))) return 'neu';
   const n = Number(v);
@@ -1396,6 +1496,18 @@ async function load() {
         <td>${pcrS}</td>
       </tr>`;
     }).join('') || '<tr><td colspan="8">No strike data</td></tr>';
+    const hasSnap = rows.some((r) => r.ce_chg_snap != null || r.pe_chg_snap != null);
+    const prevMeta = p.previous_snapshot || {};
+    if (!rows.length) {
+      $('snapNote').textContent = '';
+    } else if (!hasSnap) {
+      $('snapNote').textContent = 'CE/PE Δsnap needs a prior refresh — click Refresh now again (Δday is NSE session change).';
+    } else {
+      $('snapNote').textContent = prevMeta.available
+        ? `Δsnap vs prior chain ${prevMeta.chain_timestamp || prevMeta.fetched_at || ''}`.trim()
+        : 'Δsnap vs browser-cached prior refresh';
+    }
+    savePrevSnapshot(p);
 
     const liq = p.liquidity || (agg.liquidity) || sig.liquidity || {};
     const atmCe = liq.atm_ce || {};
@@ -1412,16 +1524,52 @@ async function load() {
     $('liqWarn').textContent = warn || 'None';
     $('liqWarn').className = warn ? 'liq-poor' : 'neu';
 
-    function preferClass(p) {
-      if (p === 'BAG') return 'liq-ok';
-      if (p === 'FAG') return 'liq-thin';
-      if (p === 'SKIP') return 'liq-poor';
+    const dom = p.domination || agg.domination || sig.domination || liq.domination || {};
+    const ceDom = dom.ce || {};
+    const peDom = dom.pe || {};
+    const atmCeDom = dom.atm_ce || atmCe.domination || {};
+    const atmPeDom = dom.atm_pe || atmPe.domination || {};
+    function domClass(side) {
+      if (side === 'bid') return 'pos';
+      if (side === 'ask') return 'neg';
+      return 'neu';
+    }
+    function fmtDom(d) {
+      if (!d || !d.label || d.side === 'none') return '—';
+      const ratio = d.ratio != null ? ` ×${d.ratio}` : '';
+      return `${d.label}${ratio} (${fmtNum(d.bid_qty)}/${fmtNum(d.ask_qty)})`;
+    }
+    const biasTxt = dom.bias_label || dom.bias || '—';
+    $('domBias').textContent = biasTxt;
+    $('domBias').className = domClass(
+      (dom.bias || '').includes('bull') ? 'bid' : (dom.bias || '').includes('bear') ? 'ask' : ''
+    );
+    $('domBiasFull').textContent = biasTxt;
+    $('domBiasFull').className = $('domBias').className;
+    $('domCe').textContent = fmtDom(ceDom);
+    $('domCe').className = domClass(ceDom.side);
+    $('domPe').textContent = fmtDom(peDom);
+    $('domPe').className = domClass(peDom.side);
+    $('domAtm').textContent = `CE ${fmtDom(atmCeDom)} · PE ${fmtDom(atmPeDom)}`;
+    $('domSkip').textContent =
+      `CE ${fmtNum(ceDom.strikes_skipped_far)} / PE ${fmtNum(peDom.strikes_skipped_far)} ` +
+      `(used CE ${fmtNum(ceDom.strikes_used)} PE ${fmtNum(peDom.strikes_used)})`;
+    $('domNote').textContent = dom.note ||
+      'Near-touch L1 only — far bid/ask vs mid/LTP and wide spreads excluded (not total book).';
+
+    function preferClass(pref) {
+      if (pref === 'BAG') return 'liq-ok';
+      if (pref === 'FAG') return 'liq-thin';
+      if (pref === 'SKIP') return 'liq-poor';
       return 'neu';
     }
     function liqOrderRow(label, q) {
       if (!q || q.strike == null) return '';
       const prefer = q.order_prefer || '—';
-      const title = q.order_note ? ` title="${String(q.order_note).replace(/"/g, '&quot;')}"` : '';
+      const d = q.domination || {};
+      const near = q.near_touch === false ? 'far' : (d.label || '—');
+      const titleBits = [q.order_note, q.near_touch_note].filter(Boolean).join(' · ');
+      const title = titleBits ? ` title="${String(titleBits).replace(/"/g, '&quot;')}"` : '';
       return `<tr${title}>
         <td>${label}</td>
         <td><strong>${Number(q.strike)}</strong></td>
@@ -1430,6 +1578,7 @@ async function load() {
         <td>${fmtPx(q.ask)}×${fmtNum(q.ask_qty)}</td>
         <td>${fmtPx(q.spread)}${q.spread_pct != null ? ' (' + Number(q.spread_pct).toFixed(2) + '%)' : ''}</td>
         <td class="${liqClass(q.liquidity)}">${q.liquidity || '—'}</td>
+        <td class="${domClass(d.side)}">${near}</td>
         <td>${q.order_block || (fmtPx(q.bid) + ' – ' + fmtPx(q.ask))}</td>
         <td class="liq-ok">${q.bag != null ? fmtPx(q.bag) : '—'}</td>
         <td class="liq-thin">${q.fag != null ? fmtPx(q.fag) : '—'}</td>
@@ -1441,12 +1590,19 @@ async function load() {
     liqBody.push(liqOrderRow('ATM PE', atmPe));
     itmCeList.forEach((q, i) => liqBody.push(liqOrderRow(`ITM CE #${i + 1}`, q)));
     itmPeList.forEach((q, i) => liqBody.push(liqOrderRow(`ITM PE #${i + 1}`, q)));
-    $('liqKv').innerHTML = liqBody.join('') || '<tr><td colspan="11">No liquidity data</td></tr>';
+    $('liqKv').innerHTML = liqBody.join('') || '<tr><td colspan="12">No liquidity data</td></tr>';
     $('liqNote').textContent = liq.note || 'Order block = bid–ask zone. BAG = Buy At Gap (limit near mid). FAG = Fill At Ask. Prefer BAG; FAG only if urgent.';
 
+    function strikeDom(r, prefix) {
+      const d = r[prefix + '_domination'] || {};
+      if (r[prefix + '_near_touch'] === false) return 'far';
+      return d.label || '—';
+    }
     $('liqStrikes').innerHTML = rows.map(r => {
       const k = r.strike;
       const isC = centre != null && Math.abs(Number(k) - Number(centre)) < 0.1;
+      const ceD = r.ce_domination || {};
+      const peD = r.pe_domination || {};
       return `<tr class="${isC ? 'centre' : ''}">
         <td>${isC ? '★ ' : ''}${k}</td>
         <td>${r.ce_moneyness || '—'}</td>
@@ -1457,6 +1613,7 @@ async function load() {
         <td class="liq-ok">${r.ce_bag != null ? fmtPx(r.ce_bag) : '—'}</td>
         <td class="liq-thin">${r.ce_fag != null ? fmtPx(r.ce_fag) : '—'}</td>
         <td class="${liqClass(r.ce_liquidity)}">${r.ce_liquidity || '—'}</td>
+        <td class="${domClass(ceD.side)}">${strikeDom(r, 'ce')}</td>
         <td>${r.pe_moneyness || '—'}</td>
         <td>${fmtPx(r.pe_bid)}×${fmtNum(r.pe_bid_qty)}</td>
         <td>${fmtPx(r.pe_ask)}×${fmtNum(r.pe_ask_qty)}</td>
@@ -1465,8 +1622,9 @@ async function load() {
         <td class="liq-ok">${r.pe_bag != null ? fmtPx(r.pe_bag) : '—'}</td>
         <td class="liq-thin">${r.pe_fag != null ? fmtPx(r.pe_fag) : '—'}</td>
         <td class="${liqClass(r.pe_liquidity)}">${r.pe_liquidity || '—'}</td>
+        <td class="${domClass(peD.side)}">${strikeDom(r, 'pe')}</td>
       </tr>`;
-    }).join('') || '<tr><td colspan="17">No strike data</td></tr>';
+    }).join('') || '<tr><td colspan="19">No strike data</td></tr>';
 
     const fresh = p.freshness || '—';
     const usable = p.usable_for_signals ? '<span class="badge ok">usable</span>' : '<span class="badge bad">not usable</span>';
@@ -1488,7 +1646,13 @@ $('refreshBtn').onclick = async () => {
   $('refreshBtn').disabled = true;
   $('meta').textContent = 'Fetching NSE / CPR / VWAP…';
   try {
-    const r = await fetch('/api/refresh', { method: 'POST', credentials: 'same-origin' });
+    const prev = loadPrevSnapshot();
+    const r = await fetch('/api/refresh', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(prev ? { prev_snapshot: prev } : {}),
+    });
     if (r.status === 401) { location.href = '/login.html'; return; }
     const d = await r.json();
     if (d && (d.signal || d.payload !== undefined)) {
@@ -1773,8 +1937,11 @@ class LocalMonitorHandler(BaseHTTPRequestHandler):
             if need_login and not raw_user:
                 self._json(401, {"ok": False, "error": "Login required", "signal": {"call": "WAIT"}})
                 return
-            refresh_once()
+            body = self._read_json_body()
+            prev = body.get("prev_snapshot") if isinstance(body, dict) else None
+            snap = build_snapshot(None, prev_payload=prev if isinstance(prev, dict) else None)
             with STATE_LOCK:
+                STATE.update(snap)
                 out = dict(STATE)
                 out["ok"] = True
                 out["username"] = user

@@ -28,9 +28,12 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
+
+# NSE timestamps are IST; Vercel/local may run in UTC — always compare in IST.
+IST = timezone(timedelta(hours=5, minutes=30), name="IST")
 
 BASE = "https://www.nseindia.com"
 INFO = "https://www.nseindia.com/api/option-chain-contract-info?symbol=NIFTY"
@@ -63,6 +66,10 @@ SPREAD_THIN_ABS = 4.0
 SPREAD_POOR_ABS = 8.0
 DEPTH_THIN_TOP = 200  # L1 bid+ask qty
 DEPTH_THIN_TOTAL = 5000
+# Far / parked quotes: exclude from bid–ask domination (spoof / distant L1)
+FAR_FROM_REF_PCT = 6.0  # bid below or ask above ref by more than this %
+FAR_SPREAD_PCT = 5.0  # L1 spread wider than this % → not used for domination
+DOM_RATIO = 1.25  # bid/ask qty ratio to call a side dominant
 
 
 def _fnum(v: Any, default: float = 0.0) -> float:
@@ -133,6 +140,74 @@ def grade_liquidity(
     return "ok"
 
 
+def near_touch_usable(
+    bid: float,
+    ask: float,
+    ltp: float,
+    mid: float | None,
+    spread_pct: float | None,
+) -> tuple[bool, str]:
+    """
+    True when L1 looks like a real near-market quote (not a parked/far spoof).
+    Only L1 is used for domination — totalBuy/Sell often includes distant levels.
+    """
+    if bid <= 0 or ask <= 0 or ask < bid:
+        return False, "no L1"
+    if mid is None or mid <= 0:
+        return False, "no mid"
+    if spread_pct is not None and spread_pct > FAR_SPREAD_PCT:
+        return False, f"wide spread {spread_pct}%"
+    ref = ltp if ltp > 0 else mid
+    bid_gap = (ref - bid) / ref * 100.0
+    ask_gap = (ask - ref) / ref * 100.0
+    if bid_gap > FAR_FROM_REF_PCT:
+        return False, f"bid far below ref ({bid_gap:.1f}%)"
+    if ask_gap > FAR_FROM_REF_PCT:
+        return False, f"ask far above ref ({ask_gap:.1f}%)"
+    return True, "near touch"
+
+
+def side_domination(bid_qty: int, ask_qty: int, usable: bool) -> dict[str, Any]:
+    """Bid vs ask size domination from near-touch L1 only."""
+    if not usable or (bid_qty + ask_qty) <= 0:
+        return {
+            "side": "none",
+            "label": "—",
+            "bid_qty": bid_qty,
+            "ask_qty": ask_qty,
+            "ratio": None,
+            "score": 0,
+        }
+    if bid_qty >= ask_qty * DOM_RATIO:
+        ratio = round(bid_qty / max(ask_qty, 1), 2)
+        return {
+            "side": "bid",
+            "label": "Bid dominates",
+            "bid_qty": bid_qty,
+            "ask_qty": ask_qty,
+            "ratio": ratio,
+            "score": 1,
+        }
+    if ask_qty >= bid_qty * DOM_RATIO:
+        ratio = round(ask_qty / max(bid_qty, 1), 2)
+        return {
+            "side": "ask",
+            "label": "Ask dominates",
+            "bid_qty": bid_qty,
+            "ask_qty": ask_qty,
+            "ratio": ratio,
+            "score": -1,
+        }
+    return {
+        "side": "balanced",
+        "label": "Balanced",
+        "bid_qty": bid_qty,
+        "ask_qty": ask_qty,
+        "ratio": round(bid_qty / ask_qty, 2) if ask_qty else None,
+        "score": 0,
+    }
+
+
 def extract_side_quote(
     opt: dict[str, Any],
     strike: float,
@@ -157,6 +232,12 @@ def extract_side_quote(
     mny = moneyness_of(side, strike, spot, atm)
     liq = grade_liquidity(spread, spread_pct, bid_qty, ask_qty, tot_buy, tot_sell, mny)
     order = recommend_order(bid if bid > 0 else None, ask if ask > 0 else None, mid, liq, imbalance)
+    near_ok, near_note = near_touch_usable(bid, ask, ltp, mid, spread_pct)
+    # Far book share: totals often include distant parked qty — not used for domination
+    l1 = bid_qty + ask_qty
+    tot = tot_buy + tot_sell
+    far_book_pct = round(max(0.0, (tot - l1) / tot * 100.0), 1) if tot > 0 else None
+    dom = side_domination(bid_qty, ask_qty, near_ok)
     return {
         "bid": bid if bid > 0 else None,
         "ask": ask if ask > 0 else None,
@@ -168,6 +249,10 @@ def extract_side_quote(
         "spread": spread,
         "spread_pct": spread_pct,
         "depth_imbalance": imbalance,
+        "near_touch": near_ok,
+        "near_touch_note": near_note,
+        "far_book_pct": far_book_pct,
+        "domination": dom,
         "moneyness": mny,
         "liquidity": liq,
         "strike": float(strike),
@@ -309,23 +394,26 @@ def atm_strike(spot: float, step: int) -> int:
 
 
 def parse_chain_ts(ts: str | None) -> datetime | None:
+    """Parse NSE chain timestamp as IST-aware datetime."""
     if not ts:
         return None
     for fmt in ("%d-%b-%Y %H:%M:%S", "%d-%b-%Y %H:%M"):
         try:
-            return datetime.strptime(ts, fmt)
+            return datetime.strptime(ts, fmt).replace(tzinfo=IST)
         except ValueError:
             continue
     return None
 
 
 def freshness_of(chain_ts: str | None, max_stale: int) -> tuple[str, bool]:
+    """Age of NSE timestamp vs now in IST (works on Vercel UTC and local IST)."""
     dt = parse_chain_ts(chain_ts)
     if dt is None:
         return "unknown", False
-    age = (datetime.now() - dt).total_seconds()
+    now = datetime.now(IST)
+    age = (now - dt).total_seconds()
     if age < 0:
-        # NSE clock vs local clock skew – treat as fresh if within 2 minutes ahead
+        # Small clock skew only — large negative usually means TZ bug (fixed via IST)
         return ("fresh", True) if age > -120 else ("unknown", False)
     if age <= max_stale:
         return "fresh", True
@@ -358,7 +446,7 @@ def error_payload(message: str, strike_range: int, step: int, max_stale: int) ->
         "strike_interval": step,
         "strike_range": strike_range,
         "chain_timestamp": None,
-        "fetched_at": datetime.now().isoformat(timespec="seconds"),
+        "fetched_at": datetime.now(IST).strftime("%Y-%m-%d %H:%M:%S IST"),
         "freshness": "unknown",
         "max_stale_seconds": max_stale,
         "usable_for_signals": False,
@@ -462,6 +550,10 @@ def build_payload(
             "ce_spread": ce_q["spread"],
             "ce_spread_pct": ce_q["spread_pct"],
             "ce_depth_imbalance": ce_q["depth_imbalance"],
+            "ce_near_touch": ce_q["near_touch"],
+            "ce_near_touch_note": ce_q["near_touch_note"],
+            "ce_far_book_pct": ce_q["far_book_pct"],
+            "ce_domination": ce_q["domination"],
             "ce_moneyness": ce_q["moneyness"],
             "ce_liquidity": ce_q["liquidity"],
             "ce_order_block": ce_q["order_block"],
@@ -477,6 +569,10 @@ def build_payload(
             "pe_spread": pe_q["spread"],
             "pe_spread_pct": pe_q["spread_pct"],
             "pe_depth_imbalance": pe_q["depth_imbalance"],
+            "pe_near_touch": pe_q["near_touch"],
+            "pe_near_touch_note": pe_q["near_touch_note"],
+            "pe_far_book_pct": pe_q["far_book_pct"],
+            "pe_domination": pe_q["domination"],
             "pe_moneyness": pe_q["moneyness"],
             "pe_liquidity": pe_q["liquidity"],
             "pe_order_block": pe_q["order_block"],
@@ -597,6 +693,10 @@ def build_payload(
             "spread": row.get(f"{prefix}_spread"),
             "spread_pct": row.get(f"{prefix}_spread_pct"),
             "depth_imbalance": row.get(f"{prefix}_depth_imbalance"),
+            "near_touch": row.get(f"{prefix}_near_touch"),
+            "near_touch_note": row.get(f"{prefix}_near_touch_note"),
+            "far_book_pct": row.get(f"{prefix}_far_book_pct"),
+            "domination": row.get(f"{prefix}_domination"),
             "moneyness": row.get(f"{prefix}_moneyness"),
             "liquidity": row.get(f"{prefix}_liquidity"),
             "ltp": row.get(f"{prefix}_ltp"),
@@ -613,6 +713,62 @@ def build_payload(
     poor_pe = sum(1 for r in strikes if r.get("pe_liquidity") == "poor")
     thin_ce = sum(1 for r in strikes if r.get("ce_liquidity") in ("thin", "poor"))
     thin_pe = sum(1 for r in strikes if r.get("pe_liquidity") in ("thin", "poor"))
+
+    # Near-touch L1 domination only (excludes far/parked quotes + total book)
+    ce_bid_nt = ce_ask_nt = pe_bid_nt = pe_ask_nt = 0
+    ce_used = pe_used = 0
+    ce_skipped = pe_skipped = 0
+    for r in strikes:
+        if r.get("ce_near_touch"):
+            ce_bid_nt += int(r.get("ce_bid_qty") or 0)
+            ce_ask_nt += int(r.get("ce_ask_qty") or 0)
+            ce_used += 1
+        else:
+            ce_skipped += 1
+        if r.get("pe_near_touch"):
+            pe_bid_nt += int(r.get("pe_bid_qty") or 0)
+            pe_ask_nt += int(r.get("pe_ask_qty") or 0)
+            pe_used += 1
+        else:
+            pe_skipped += 1
+    ce_dom = side_domination(ce_bid_nt, ce_ask_nt, ce_used > 0 and (ce_bid_nt + ce_ask_nt) > 0)
+    pe_dom = side_domination(pe_bid_nt, pe_ask_nt, pe_used > 0 and (pe_bid_nt + pe_ask_nt) > 0)
+    # Bias: CE bid / PE ask → bullish; CE ask / PE bid → bearish
+    bias_score = int(ce_dom.get("score") or 0) - int(pe_dom.get("score") or 0)
+    if bias_score >= 2:
+        bias, bias_label = "bullish", "CE bid + PE ask dominate (near touch)"
+    elif bias_score == 1:
+        bias, bias_label = "mild_bullish", "Near-touch lean bullish"
+    elif bias_score <= -2:
+        bias, bias_label = "bearish", "CE ask + PE bid dominate (near touch)"
+    elif bias_score == -1:
+        bias, bias_label = "mild_bearish", "Near-touch lean bearish"
+    else:
+        bias, bias_label = "neutral", "Near-touch book balanced / thin"
+    atm_ce_dom = (atm_row or {}).get("ce_domination") or side_domination(0, 0, False)
+    atm_pe_dom = (atm_row or {}).get("pe_domination") or side_domination(0, 0, False)
+    domination = {
+        "ce": {
+            **ce_dom,
+            "strikes_used": ce_used,
+            "strikes_skipped_far": ce_skipped,
+        },
+        "pe": {
+            **pe_dom,
+            "strikes_used": pe_used,
+            "strikes_skipped_far": pe_skipped,
+        },
+        "atm_ce": atm_ce_dom,
+        "atm_pe": atm_pe_dom,
+        "bias": bias,
+        "bias_score": bias_score,
+        "bias_label": bias_label,
+        "note": (
+            f"L1 bid vs ask only when quote is near mid/LTP "
+            f"(gap≤{FAR_FROM_REF_PCT}%, spread≤{FAR_SPREAD_PCT}%). "
+            "Far/parked prices and totalBuy/Sell distant book are ignored."
+        ),
+    }
 
     # ATM IV (NSE impliedVolatility %) — caution filter for option buyers
     ce_iv = atm_row.get("ce_iv") if atm_row else None
@@ -662,9 +818,11 @@ def build_payload(
         "band_poor_pe": poor_pe,
         "band_thin_ce": thin_ce,
         "band_thin_pe": thin_pe,
+        "domination": domination,
         "note": (
             "Strike + order block (bid–ask). BAG=Buy At Gap (limit near mid). "
-            "FAG=Fill At Ask (pay offer). Prefer BAG; FAG only if urgent. ITM often thinner."
+            "FAG=Fill At Ask (pay offer). Prefer BAG; FAG only if urgent. ITM often thinner. "
+            "Domination uses near-touch L1 only — far quotes excluded."
         ),
     }
 
@@ -710,7 +868,7 @@ def build_payload(
         "strike_interval": float(step),
         "strike_range": strike_range,
         "chain_timestamp": chain_ts,
-        "fetched_at": datetime.now().isoformat(timespec="seconds"),
+        "fetched_at": datetime.now(IST).strftime("%Y-%m-%d %H:%M:%S IST"),
         "freshness": fresh,
         "max_stale_seconds": max_stale,
         "usable_for_signals": usable,
@@ -748,9 +906,11 @@ def build_payload(
             "max_ce_oi_strike": max_ce_k,
             "max_pe_oi_strike": max_pe_k,
             "liquidity": liquidity,
+            "domination": domination,
             "iv": iv,
         },
         "liquidity": liquidity,
+        "domination": domination,
         "iv": iv,
         "bridge": {
             "pcr": round(pcr, 4) if pcr is not None else None,
@@ -776,8 +936,19 @@ def fetch_once(
     step: int,
     max_stale: int,
     centre_strike: int | None = None,
+    prev_override: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    prev = load_json(LIVE_PATH) or load_json(PREV_PATH)
+    """
+    prev_override: optional prior payload (browser cache / in-memory STATE).
+    Needed on Vercel where /tmp snapshots do not survive cold starts.
+    """
+    prev: dict[str, Any] | None = None
+    if isinstance(prev_override, dict) and prev_override.get("strikes"):
+        prev = dict(prev_override)
+        if prev.get("status") not in ("ok", "partial"):
+            prev["status"] = "ok"
+    if prev is None:
+        prev = load_json(LIVE_PATH) or load_json(PREV_PATH)
     try:
         opener = _opener()
         info = _get_json(opener, INFO)

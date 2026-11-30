@@ -271,7 +271,9 @@ def app(environ, start_response):
         try:
             from nifty_monitor import build_snapshot
 
-            snap = build_snapshot(_cfg_from_query(qs))
+            body = read_json_body(environ) if method == "POST" else {}
+            prev = body.get("prev_snapshot") if isinstance(body, dict) else None
+            snap = build_snapshot(_cfg_from_query(qs), prev_payload=prev if isinstance(prev, dict) else None)
             snap["ok"] = True
             snap["username"] = user
             snap["is_admin"] = bool(raw_user and is_admin_username(raw_user))
