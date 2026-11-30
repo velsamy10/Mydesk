@@ -132,9 +132,31 @@
       </div>
     </section>
     <section class="card span-4">
+      <h2>PCR (ATM ± band)</h2>
+      <div class="kv">
+        <span>PCR</span><span id="pcr">—</span>
+        <span>PCR change</span><span id="pcrChg">—</span>
+        <span>Direction</span><span id="pcrDir">—</span>
+        <span>CE Change OI</span><span id="ceChg">—</span>
+        <span>PE Change OI</span><span id="peChg">—</span>
+      </div>
+    </section>
+    <section class="card span-4">
+      <h2>CPR (today)</h2>
+      <p style="margin:0 0 10px;color:var(--muted);font-size:0.82rem" id="cprNote"></p>
+      <div class="kv">
+        <span>Bias</span><span id="cprBias">—</span>
+        <span>Type</span><span id="cprType">—</span>
+        <span>Top / Pivot / Bot</span><span id="cprLevels">—</span>
+        <span>R1 / S1</span><span id="cprRS">—</span>
+        <span>Built from</span><span id="cprDate">—</span>
+        <span>Tomorrow (dev)</span><span id="cprDev">—</span>
+      </div>
+    </section>
+    <section class="card span-12">
       <h2>Bid / ask domination</h2>
       <p style="margin:0 0 10px;color:var(--muted);font-size:0.82rem" id="domNote"></p>
-      <div class="kv">
+      <div class="kv" style="max-width:920px">
         <span>Bias</span><span id="domBiasFull">—</span>
         <span>CE L1 (near)</span><span id="domCe">—</span>
         <span>PE L1 (near)</span><span id="domPe">—</span>
@@ -161,26 +183,6 @@
           </thead>
           <tbody id="strikes"></tbody>
         </table>
-      </div>
-    </section>
-    <section class="card span-4">
-      <h2>PCR (ATM ± band)</h2>
-      <div class="kv">
-        <span>PCR</span><span id="pcr">—</span>
-        <span>PCR change</span><span id="pcrChg">—</span>
-        <span>Direction</span><span id="pcrDir">—</span>
-        <span>CE Change OI</span><span id="ceChg">—</span>
-        <span>PE Change OI</span><span id="peChg">—</span>
-      </div>
-    </section>
-    <section class="card span-4">
-      <h2>CPR (prev day)</h2>
-      <div class="kv">
-        <span>Bias</span><span id="cprBias">—</span>
-        <span>Type</span><span id="cprType">—</span>
-        <span>Top / Pivot / Bot</span><span id="cprLevels">—</span>
-        <span>R1 / S1</span><span id="cprRS">—</span>
-        <span>Prev day</span><span id="cprDate">—</span>
       </div>
     </section>
     <section class="card span-6">
@@ -442,12 +444,19 @@ async function load() {
       $('cprLevels').textContent = '—';
       $('cprRS').textContent = '—';
       $('cprDate').textContent = '—';
+      $('cprDev').textContent = '—';
+      $('cprNote').textContent = '';
     } else {
       $('cprBias').textContent = cpr.bias || '—';
       $('cprType').textContent = (cpr.type || '—') + (cpr.width_pct != null ? ` (${cpr.width_pct}%)` : '');
       $('cprLevels').textContent = `${cpr.cpr_top} / ${cpr.pivot} / ${cpr.cpr_bot}`;
       $('cprRS').textContent = `${cpr.r1} / ${cpr.s1}`;
-      $('cprDate').textContent = cpr.prev_date || '—';
+      $('cprDate').textContent = cpr.built_from || (cpr.prev_date ? ('Prev day ' + cpr.prev_date) : '—');
+      const dev = cpr.developing || {};
+      $('cprDev').textContent = (dev.cpr_top != null)
+        ? `${dev.cpr_top} / ${dev.pivot} / ${dev.cpr_bot}` + (dev.type ? ` (${dev.type})` : '')
+        : '—';
+      $('cprNote').textContent = 'Levels for today from prev day H/L/C. Tomorrow (dev) = today’s H/L/last so far.';
     }
 
     const vwap = d.vwap_ctx || sig.vwap_ctx || {};

@@ -301,8 +301,12 @@ def build_premium_risk(payload: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def fetch_nifty_prev_ohlc() -> dict[str, Any]:
-    """Previous completed daily bar for NIFTY via Yahoo (^NSEI)."""
+def fetch_nifty_cpr_ohlc() -> dict[str, Any]:
+    """
+    Daily NIFTY bars for CPR via Yahoo (^NSEI).
+    Today's tradeable CPR uses previous completed H/L/C.
+    Today's incomplete bar → developing CPR (preview for tomorrow).
+    """
     r0 = _yahoo_chart("%5ENSEI", "1d", "10d")
     ts = r0.get("timestamp") or []
     q = ((r0.get("indicators") or {}).get("quote") or [{}])[0]
@@ -317,14 +321,36 @@ def fetch_nifty_prev_ohlc() -> dict[str, Any]:
         rows.append({"ts": int(t), "high": float(h), "low": float(l), "close": float(c)})
     if len(rows) < 2:
         raise RuntimeError("Need at least 2 daily NIFTY bars for CPR")
-    # Last row may be today's incomplete bar; use previous completed day
     prev = rows[-2]
+    today = rows[-1]
     return {
-        "date": datetime.fromtimestamp(prev["ts"]).strftime("%Y-%m-%d"),
+        "prev": {
+            "date": datetime.fromtimestamp(prev["ts"]).strftime("%Y-%m-%d"),
+            "high": prev["high"],
+            "low": prev["low"],
+            "close": prev["close"],
+        },
+        "today": {
+            "date": datetime.fromtimestamp(today["ts"]).strftime("%Y-%m-%d"),
+            "high": today["high"],
+            "low": today["low"],
+            "close": today["close"],
+            "incomplete": True,
+        },
+        "source": "Yahoo ^NSEI daily bars",
+    }
+
+
+def fetch_nifty_prev_ohlc() -> dict[str, Any]:
+    """Back-compat: previous completed daily bar only."""
+    pack = fetch_nifty_cpr_ohlc()
+    prev = pack["prev"]
+    return {
+        "date": prev["date"],
         "high": prev["high"],
         "low": prev["low"],
         "close": prev["close"],
-        "source": "Yahoo ^NSEI previous daily bar",
+        "source": pack["source"] + " (previous)",
     }
 
 
@@ -861,10 +887,26 @@ def build_snapshot(
         )
         spot = payload.get("spot")
         try:
-            ohlc = fetch_nifty_prev_ohlc()
-            cpr = calc_cpr(ohlc["high"], ohlc["low"], ohlc["close"], float(spot) if spot else None)
-            cpr["prev_date"] = ohlc["date"]
-            cpr["source"] = ohlc["source"]
+            ohlc_pack = fetch_nifty_cpr_ohlc()
+            prev = ohlc_pack["prev"]
+            today_bar = ohlc_pack["today"]
+            spot_f = float(spot) if spot else None
+            # Classic: CPR levels for *today's* session come from previous day H/L/C
+            cpr = calc_cpr(prev["high"], prev["low"], prev["close"], spot_f)
+            cpr["prev_date"] = prev["date"]
+            cpr["for_session"] = "today"
+            cpr["built_from"] = f"Prev day {prev['date']} H/L/C"
+            cpr["source"] = ohlc_pack["source"]
+            # Developing CPR from today's bar so far → tomorrow's levels after close
+            developing = calc_cpr(
+                today_bar["high"], today_bar["low"], today_bar["close"], spot_f
+            )
+            developing["date"] = today_bar["date"]
+            developing["incomplete"] = True
+            developing["note"] = (
+                "From today's H/L/last so far — preview of tomorrow's CPR (changes until close)"
+            )
+            cpr["developing"] = developing
         except Exception as cpr_exc:  # noqa: BLE001
             cpr = {"error": str(cpr_exc)}
         try:
@@ -1060,9 +1102,31 @@ HTML = r"""<!DOCTYPE html>
       </div>
     </section>
     <section class="card span-4">
+      <h2>PCR (ATM ± band)</h2>
+      <div class="kv">
+        <span>PCR</span><span id="pcr">—</span>
+        <span>PCR change</span><span id="pcrChg">—</span>
+        <span>Direction</span><span id="pcrDir">—</span>
+        <span>CE Change OI</span><span id="ceChg">—</span>
+        <span>PE Change OI</span><span id="peChg">—</span>
+      </div>
+    </section>
+    <section class="card span-4">
+      <h2>CPR (today)</h2>
+      <p style="margin:0 0 10px;color:var(--muted);font-size:0.82rem" id="cprNote"></p>
+      <div class="kv">
+        <span>Bias</span><span id="cprBias">—</span>
+        <span>Type</span><span id="cprType">—</span>
+        <span>Top / Pivot / Bot</span><span id="cprLevels">—</span>
+        <span>R1 / S1</span><span id="cprRS">—</span>
+        <span>Built from</span><span id="cprDate">—</span>
+        <span>Tomorrow (dev)</span><span id="cprDev">—</span>
+      </div>
+    </section>
+    <section class="card span-12">
       <h2>Bid / ask domination</h2>
       <p style="margin:0 0 10px;color:var(--muted);font-size:0.82rem" id="domNote"></p>
-      <div class="kv">
+      <div class="kv" style="max-width:920px">
         <span>Bias</span><span id="domBiasFull">—</span>
         <span>CE L1 (near)</span><span id="domCe">—</span>
         <span>PE L1 (near)</span><span id="domPe">—</span>
@@ -1089,26 +1153,6 @@ HTML = r"""<!DOCTYPE html>
           </thead>
           <tbody id="strikes"></tbody>
         </table>
-      </div>
-    </section>
-    <section class="card span-4">
-      <h2>PCR (ATM ± band)</h2>
-      <div class="kv">
-        <span>PCR</span><span id="pcr">—</span>
-        <span>PCR change</span><span id="pcrChg">—</span>
-        <span>Direction</span><span id="pcrDir">—</span>
-        <span>CE Change OI</span><span id="ceChg">—</span>
-        <span>PE Change OI</span><span id="peChg">—</span>
-      </div>
-    </section>
-    <section class="card span-4">
-      <h2>CPR (prev day)</h2>
-      <div class="kv">
-        <span>Bias</span><span id="cprBias">—</span>
-        <span>Type</span><span id="cprType">—</span>
-        <span>Top / Pivot / Bot</span><span id="cprLevels">—</span>
-        <span>R1 / S1</span><span id="cprRS">—</span>
-        <span>Prev day</span><span id="cprDate">—</span>
       </div>
     </section>
     <section class="card span-6">
@@ -1370,12 +1414,19 @@ async function load() {
       $('cprLevels').textContent = '—';
       $('cprRS').textContent = '—';
       $('cprDate').textContent = '—';
+      $('cprDev').textContent = '—';
+      $('cprNote').textContent = '';
     } else {
       $('cprBias').textContent = cpr.bias || '—';
       $('cprType').textContent = (cpr.type || '—') + (cpr.width_pct != null ? ` (${cpr.width_pct}%)` : '');
       $('cprLevels').textContent = `${cpr.cpr_top} / ${cpr.pivot} / ${cpr.cpr_bot}`;
       $('cprRS').textContent = `${cpr.r1} / ${cpr.s1}`;
-      $('cprDate').textContent = cpr.prev_date || '—';
+      $('cprDate').textContent = cpr.built_from || (cpr.prev_date ? ('Prev day ' + cpr.prev_date) : '—');
+      const dev = cpr.developing || {};
+      $('cprDev').textContent = (dev.cpr_top != null)
+        ? `${dev.cpr_top} / ${dev.pivot} / ${dev.cpr_bot}` + (dev.type ? ` (${dev.type})` : '')
+        : '—';
+      $('cprNote').textContent = 'Levels for today from prev day H/L/C. Tomorrow (dev) = today’s H/L/last so far.';
     }
 
     const vwap = d.vwap_ctx || sig.vwap_ctx || {};
