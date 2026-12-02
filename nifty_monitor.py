@@ -1693,9 +1693,12 @@ async function load() {
     $('error').textContent = String(e);
   }
 }
-$('refreshBtn').onclick = async () => {
+async function refreshNow() {
   $('refreshBtn').disabled = true;
   $('meta').textContent = 'Fetching NSE / CPR / VWAP…';
+  $('error').style.display = 'none';
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 90000);
   try {
     const prev = loadPrevSnapshot();
     const r = await fetch('/api/refresh', {
@@ -1703,19 +1706,31 @@ $('refreshBtn').onclick = async () => {
       credentials: 'same-origin',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(prev ? { prev_snapshot: prev } : {}),
+      signal: ctrl.signal,
     });
     if (r.status === 401) { location.href = '/login.html'; return; }
     const d = await r.json();
+    if (d && d.error) {
+      $('error').style.display = 'block';
+      $('error').textContent = d.error;
+    }
     if (d && (d.signal || d.payload !== undefined)) {
       window.__applyState = d;
     }
     await load();
   } catch (e) {
     $('error').style.display = 'block';
-    $('error').textContent = String(e);
+    const msg = (e && e.name === 'AbortError')
+      ? 'Refresh timed out (90s) — NSE/Yahoo slow or blocked. Try again.'
+      : String(e);
+    $('error').textContent = msg;
+    $('meta').textContent = 'Refresh failed — click Refresh now to retry';
+  } finally {
+    clearTimeout(timer);
+    $('refreshBtn').disabled = false;
   }
-  $('refreshBtn').disabled = false;
-};
+}
+$('refreshBtn').onclick = () => { refreshNow(); };
 $('logoutBtn').onclick = async () => {
   await fetch('/api/logout', { method: 'POST', credentials: 'same-origin' });
   location.href = '/login.html';
@@ -1726,10 +1741,18 @@ $('whyCallBtn').onclick = openWhyModal;
 $('whyModalClose').onclick = closeWhyModal;
 $('whyModal').onclick = (e) => { if (e.target === $('whyModal')) closeWhyModal(); };
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeWhyModal(); });
-// Manual refresh only — no timed /api hits
+// Load cached state; if idle/empty, fetch once automatically (still no timed polling)
 (async () => {
   const me = await ensureAuth();
-  if (me) await load();
+  if (!me) return;
+  await load();
+  const idle = !$('call') || $('call').textContent === 'WAIT';
+  const noSpot = ($('meta').textContent || '').includes('Spot —')
+    || ($('meta').textContent || '').includes('Click Refresh');
+  const strength = ($('strength').textContent || '').trim();
+  if (noSpot || (idle && (strength === 'Idle' || strength === '—' || strength === ''))) {
+    await refreshNow();
+  }
 })();
 </script>
 </body>
