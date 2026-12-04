@@ -454,13 +454,23 @@ def calc_cpr(high: float, low: float, close: float, spot: float | None) -> dict[
     s1 = 2.0 * pivot - high
     r2 = pivot + rng
     s2 = pivot - rng
-    width_pct = ((cpr_top - cpr_bot) / close * 100.0) if close else None
-    cpr_type = "Normal"
+    # Width % = ((TC − BC) / Pivot) × 100
+    width_pct = (abs(tc_raw - bc_raw) / pivot * 100.0) if pivot else None
+    cpr_type = "Medium"
+    cpr_hint = "Wait for breakout"
     if width_pct is not None:
-        if width_pct <= 0.35:
+        if width_pct <= 0.05:
+            cpr_type = "Ultra Narrow"
+            cpr_hint = "Trending"
+        elif width_pct <= 0.10:
             cpr_type = "Narrow"
-        elif width_pct >= 0.75:
+            cpr_hint = "Trending + volatile"
+        elif width_pct <= 0.50:
+            cpr_type = "Medium"
+            cpr_hint = "Wait for breakout"
+        else:
             cpr_type = "Wide"
+            cpr_hint = "No trade"
     bias = "unknown"
     if spot is not None:
         if spot > cpr_top:
@@ -483,7 +493,9 @@ def calc_cpr(high: float, low: float, close: float, spot: float | None) -> dict[
         "pdl": round(low, 2),
         "pdc": round(close, 2),
         "width_pct": round(width_pct, 3) if width_pct is not None else None,
+        "width_formula": "((TC-BC)/Pivot)*100",
         "type": cpr_type,
+        "hint": cpr_hint,
         "bias": bias,
     }
 
@@ -525,7 +537,10 @@ def decide_signal(
         reasons.append(f"Session: {session.get('phase')} ({session.get('now_ist')})")
 
     if not payload.get("usable_for_signals"):
-        why = ["OI data stale or unusable — refresh later"]
+        why = []
+        if payload.get("message"):
+            why.append(str(payload.get("message")))
+        why.append("OI data stale or unusable — refresh later")
         if session and not session.get("market_open"):
             why.append(session.get("note") or "Market closed — wait for live session")
         return {
@@ -598,12 +613,21 @@ def decide_signal(
             if abs(score) >= 3:
                 score = 1 if score > 0 else -1
                 reasons.append("Inside CPR — conviction reduced")
-        if cpr.get("type") == "Narrow":
-            reasons.append("Narrow CPR — breakout day bias")
-        elif cpr.get("type") == "Wide":
-            reasons.append("Wide CPR — range day caution")
-            if abs(score) == 2:
-                score = 1 if score > 0 else -1
+        ctype = cpr.get("type") or ""
+        w = cpr.get("width_pct")
+        wbit = f" ({w}%)" if w is not None else ""
+        if ctype == "Ultra Narrow":
+            reasons.append(f"Ultra Narrow CPR{wbit} — trending")
+        elif ctype == "Narrow":
+            reasons.append(f"Narrow CPR{wbit} — trending + volatile")
+        elif ctype == "Medium":
+            reasons.append(f"Medium CPR{wbit} — wait for breakout")
+            if abs(score) >= 3:
+                score = 2 if score > 0 else -2
+                reasons.append("Medium CPR — wait for clear breakout; conviction capped")
+        elif ctype == "Wide":
+            reasons.append(f"Wide CPR{wbit} — no trade")
+            score = 0
 
     # Spot vs previous live file
     prev = None
@@ -749,6 +773,12 @@ def decide_signal(
             strength = "Moderate (IV rich)"
             reasons.append("Strong setup but IV elevated — size down / prefer BAG")
 
+    # Wide CPR (>0.5% of pivot) — hard no trade
+    if cpr and cpr.get("type") == "Wide" and call in ("BUY CE", "BUY PE"):
+        reasons.append("Wide CPR — no trade (width > 0.5% of pivot)")
+        call, strength = "WAIT", "CPR wide"
+        score = 0
+
     # Bid vs offer + spread: wide/thin books (esp. ITM) → costly entry/exit
     liq = payload.get("liquidity") or (payload.get("aggregates") or {}).get("liquidity") or {}
     atm_ce = liq.get("atm_ce") or {}
@@ -885,17 +915,26 @@ def build_snapshot(
             c.get("strike"),
             prev_override=prev if isinstance(prev, dict) else None,
         )
-        spot = payload.get("spot")
+        if payload and payload.get("status") == "error":
+            err = payload.get("message") or "NSE option chain fetch failed"
+        spot = payload.get("spot") if payload else None
+        # Yahoo first when NSE spot missing (common on Vercel 403)
+        try:
+            vwap_ctx = fetch_nifty_vwap_context(float(spot) if spot else None)
+        except Exception as vwap_exc:  # noqa: BLE001
+            vwap_ctx = {"error": str(vwap_exc)}
+        if spot is None and isinstance(vwap_ctx, dict) and vwap_ctx.get("spot") is not None:
+            spot = vwap_ctx.get("spot")
         try:
             ohlc_pack = fetch_nifty_cpr_ohlc()
-            prev = ohlc_pack["prev"]
+            prev_bar = ohlc_pack["prev"]
             today_bar = ohlc_pack["today"]
             spot_f = float(spot) if spot else None
             # Classic: CPR levels for *today's* session come from previous day H/L/C
-            cpr = calc_cpr(prev["high"], prev["low"], prev["close"], spot_f)
-            cpr["prev_date"] = prev["date"]
+            cpr = calc_cpr(prev_bar["high"], prev_bar["low"], prev_bar["close"], spot_f)
+            cpr["prev_date"] = prev_bar["date"]
             cpr["for_session"] = "today"
-            cpr["built_from"] = f"Prev day {prev['date']} H/L/C"
+            cpr["built_from"] = f"Prev day {prev_bar['date']} H/L/C"
             cpr["source"] = ohlc_pack["source"]
             # Developing CPR from today's bar so far → tomorrow's levels after close
             developing = calc_cpr(
@@ -910,10 +949,6 @@ def build_snapshot(
         except Exception as cpr_exc:  # noqa: BLE001
             cpr = {"error": str(cpr_exc)}
         try:
-            vwap_ctx = fetch_nifty_vwap_context(float(spot) if spot else None)
-        except Exception as vwap_exc:  # noqa: BLE001
-            vwap_ctx = {"error": str(vwap_exc)}
-        try:
             gift_nifty = fetch_gift_nifty(float(spot) if spot else None)
         except Exception as gift_exc:  # noqa: BLE001
             gift_nifty = {"error": str(gift_exc)}
@@ -922,16 +957,16 @@ def build_snapshot(
         except Exception as vix_exc:  # noqa: BLE001
             vix = {"error": str(vix_exc)}
         try:
-            premium = build_premium_risk(payload)
+            premium = build_premium_risk(payload) if payload else None
         except Exception as prem_exc:  # noqa: BLE001
             premium = {"error": str(prem_exc)}
-        atm_iv = (payload.get("iv") or {}).get("atm_iv")
+        atm_iv = (payload.get("iv") or {}).get("atm_iv") if payload else None
         try:
             iv_baseline = update_iv_baseline(float(atm_iv) if atm_iv is not None else None)
         except Exception:
             iv_baseline = None
         signal = decide_signal(
-            payload,
+            payload or {"usable_for_signals": False, "message": err or "No payload"},
             cpr if cpr and "cpr_top" in cpr else None,
             vwap_ctx if vwap_ctx and "vwap" in vwap_ctx else None,
             vix if vix and vix.get("vix") is not None else None,
@@ -1116,7 +1151,8 @@ HTML = r"""<!DOCTYPE html>
       <p style="margin:0 0 10px;color:var(--muted);font-size:0.82rem" id="cprNote"></p>
       <div class="kv">
         <span>Bias</span><span id="cprBias">—</span>
-        <span>Type</span><span id="cprType">—</span>
+        <span>Type / hint</span><span id="cprType">—</span>
+        <span>Width % ((TC−BC)/P)</span><span id="cprWidth">—</span>
         <span>Top / Pivot / Bot</span><span id="cprLevels">—</span>
         <span>R1 / S1</span><span id="cprRS">—</span>
         <span>Built from</span><span id="cprDate">—</span>
@@ -1411,6 +1447,7 @@ async function load() {
     if (cpr.error) {
       $('cprBias').textContent = 'CPR unavailable';
       $('cprType').textContent = cpr.error;
+      $('cprWidth').textContent = '—';
       $('cprLevels').textContent = '—';
       $('cprRS').textContent = '—';
       $('cprDate').textContent = '—';
@@ -1418,15 +1455,16 @@ async function load() {
       $('cprNote').textContent = '';
     } else {
       $('cprBias').textContent = cpr.bias || '—';
-      $('cprType').textContent = (cpr.type || '—') + (cpr.width_pct != null ? ` (${cpr.width_pct}%)` : '');
+      $('cprType').textContent = (cpr.type || '—') + (cpr.hint ? ` — ${cpr.hint}` : '');
+      $('cprWidth').textContent = cpr.width_pct != null ? `${Number(cpr.width_pct).toFixed(3)}%` : '—';
       $('cprLevels').textContent = `${cpr.cpr_top} / ${cpr.pivot} / ${cpr.cpr_bot}`;
       $('cprRS').textContent = `${cpr.r1} / ${cpr.s1}`;
       $('cprDate').textContent = cpr.built_from || (cpr.prev_date ? ('Prev day ' + cpr.prev_date) : '—');
       const dev = cpr.developing || {};
       $('cprDev').textContent = (dev.cpr_top != null)
-        ? `${dev.cpr_top} / ${dev.pivot} / ${dev.cpr_bot}` + (dev.type ? ` (${dev.type})` : '')
+        ? `${dev.cpr_top} / ${dev.pivot} / ${dev.cpr_bot}` + (dev.type ? ` (${dev.type}` + (dev.hint ? ` · ${dev.hint}` : '') + ')' : '')
         : '—';
-      $('cprNote').textContent = 'Levels for today from prev day H/L/C. Tomorrow (dev) = today’s H/L/last so far.';
+      $('cprNote').textContent = 'Width=((TC−BC)/Pivot)×100. ≤0.05 Ultra Narrow·trending · ≤0.10 Narrow·trending+volatile · ≤0.50 Medium·wait breakout · >0.50 Wide·no trade.';
     }
 
     const vwap = d.vwap_ctx || sig.vwap_ctx || {};

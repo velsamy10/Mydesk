@@ -146,7 +146,8 @@
       <p style="margin:0 0 10px;color:var(--muted);font-size:0.82rem" id="cprNote"></p>
       <div class="kv">
         <span>Bias</span><span id="cprBias">—</span>
-        <span>Type</span><span id="cprType">—</span>
+        <span>Type / hint</span><span id="cprType">—</span>
+        <span>Width % ((TC−BC)/P)</span><span id="cprWidth">—</span>
         <span>Top / Pivot / Bot</span><span id="cprLevels">—</span>
         <span>R1 / S1</span><span id="cprRS">—</span>
         <span>Built from</span><span id="cprDate">—</span>
@@ -441,6 +442,7 @@ async function load() {
     if (cpr.error) {
       $('cprBias').textContent = 'CPR unavailable';
       $('cprType').textContent = cpr.error;
+      $('cprWidth').textContent = '—';
       $('cprLevels').textContent = '—';
       $('cprRS').textContent = '—';
       $('cprDate').textContent = '—';
@@ -448,15 +450,16 @@ async function load() {
       $('cprNote').textContent = '';
     } else {
       $('cprBias').textContent = cpr.bias || '—';
-      $('cprType').textContent = (cpr.type || '—') + (cpr.width_pct != null ? ` (${cpr.width_pct}%)` : '');
+      $('cprType').textContent = (cpr.type || '—') + (cpr.hint ? ` — ${cpr.hint}` : '');
+      $('cprWidth').textContent = cpr.width_pct != null ? `${Number(cpr.width_pct).toFixed(3)}%` : '—';
       $('cprLevels').textContent = `${cpr.cpr_top} / ${cpr.pivot} / ${cpr.cpr_bot}`;
       $('cprRS').textContent = `${cpr.r1} / ${cpr.s1}`;
       $('cprDate').textContent = cpr.built_from || (cpr.prev_date ? ('Prev day ' + cpr.prev_date) : '—');
       const dev = cpr.developing || {};
       $('cprDev').textContent = (dev.cpr_top != null)
-        ? `${dev.cpr_top} / ${dev.pivot} / ${dev.cpr_bot}` + (dev.type ? ` (${dev.type})` : '')
+        ? `${dev.cpr_top} / ${dev.pivot} / ${dev.cpr_bot}` + (dev.type ? ` (${dev.type}` + (dev.hint ? ` · ${dev.hint}` : '') + ')' : '')
         : '—';
-      $('cprNote').textContent = 'Levels for today from prev day H/L/C. Tomorrow (dev) = today’s H/L/last so far.';
+      $('cprNote').textContent = 'Width=((TC−BC)/Pivot)×100. ≤0.05 Ultra Narrow·trending · ≤0.10 Narrow·trending+volatile · ≤0.50 Medium·wait breakout · >0.50 Wide·no trade.';
     }
 
     const vwap = d.vwap_ctx || sig.vwap_ctx || {};

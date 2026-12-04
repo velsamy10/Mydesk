@@ -41,8 +41,10 @@ CHAIN = "https://www.nseindia.com/api/option-chain-v3?type=Indices&symbol=NIFTY&
 UA = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
     "AppleWebKit/537.36 (KHTML, like Gecko) "
-    "Chrome/120.0.0.0 Safari/537.36"
+    "Chrome/131.0.0.0 Safari/537.36"
 )
+# Fallback chain API (same cookie session) — some edges still serve this
+CHAIN_LEGACY = "https://www.nseindia.com/api/option-chain-indices?symbol=NIFTY"
 
 ROOT = Path(__file__).resolve().parent
 # Vercel serverless FS is read-only except /tmp
@@ -333,35 +335,83 @@ def recommend_order(
     }
 
 
+def _nse_headers(accept: str, referer: str = BASE + "/option-chain") -> dict[str, str]:
+    return {
+        "User-Agent": UA,
+        "Accept": accept,
+        "Accept-Language": "en-IN,en;q=0.9",
+        "Connection": "keep-alive",
+        "Referer": referer,
+        "Origin": BASE,
+        "Sec-Fetch-Dest": "empty" if "json" in accept else "document",
+        "Sec-Fetch-Mode": "cors" if "json" in accept else "navigate",
+        "Sec-Fetch-Site": "same-origin",
+        "Sec-Ch-Ua": '"Google Chrome";v="131", "Chromium";v="131", "Not_A Brand";v="24"',
+        "Sec-Ch-Ua-Mobile": "?0",
+        "Sec-Ch-Ua-Platform": '"Windows"',
+    }
+
+
+def _decode_body(resp) -> str:
+    raw = resp.read()
+    enc = (resp.headers.get("Content-Encoding") or "").lower()
+    if enc == "gzip":
+        import gzip
+
+        try:
+            raw = gzip.decompress(raw)
+        except OSError:
+            pass
+    elif enc in ("deflate", "zlib"):
+        import zlib
+
+        try:
+            raw = zlib.decompress(raw)
+        except zlib.error:
+            try:
+                raw = zlib.decompress(raw, -zlib.MAX_WBITS)
+            except zlib.error:
+                pass
+    return raw.decode("utf-8", errors="replace")
+
+
 def _opener() -> urllib.request.OpenerDirector:
+    """Warm NSE cookies (homepage → market → option-chain) before API calls."""
     jar = urllib.request.HTTPCookieProcessor()
     opener = urllib.request.build_opener(jar)
-    req = urllib.request.Request(
-        BASE + "/option-chain",
-        headers={
-            "User-Agent": UA,
-            "Accept": "text/html,application/xhtml+xml",
-            "Accept-Language": "en-US,en;q=0.9",
-        },
-    )
-    opener.open(req, timeout=25).read()
+    warm_paths = ["/", "/market-data/live-equity-market", "/option-chain"]
+    last_err: Exception | None = None
+    for path in warm_paths:
+        try:
+            req = urllib.request.Request(
+                BASE + path,
+                headers=_nse_headers(
+                    "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+                    referer=BASE + "/",
+                ),
+            )
+            with opener.open(req, timeout=20) as resp:
+                _decode_body(resp)
+            time.sleep(0.35)
+        except Exception as exc:  # noqa: BLE001
+            last_err = exc
+            continue
+    if last_err and not jar.cookiejar:
+        raise RuntimeError(f"NSE cookie warm-up failed: {last_err}")
     return opener
 
 
 def _get_json(opener: urllib.request.OpenerDirector, url: str) -> dict[str, Any]:
     req = urllib.request.Request(
         url,
-        headers={
-            "User-Agent": UA,
-            "Accept": "application/json",
-            "Accept-Language": "en-US,en;q=0.9",
-            "Referer": "https://www.nseindia.com/option-chain",
-        },
+        headers=_nse_headers("application/json, text/plain, */*"),
     )
-    with opener.open(req, timeout=25) as resp:
-        raw = resp.read().decode("utf-8", errors="replace")
+    with opener.open(req, timeout=30) as resp:
+        raw = _decode_body(resp)
         if "Access Denied" in raw or "errors.edgesuite.net" in raw:
-            raise RuntimeError("NSE Access Denied (Akamai). Open nseindia.com/option-chain in a browser, wait, retry.")
+            raise RuntimeError(
+                "NSE Access Denied (Akamai). Cloud IPs (Vercel) are often blocked — use local MyDesk."
+            )
         return json.loads(raw)
 
 
@@ -950,15 +1000,50 @@ def fetch_once(
     if prev is None:
         prev = load_json(LIVE_PATH) or load_json(PREV_PATH)
     try:
-        opener = _opener()
-        info = _get_json(opener, INFO)
-        use = pick_expiry(info, expiry)
-        data = _get_json(opener, CHAIN.format(expiry=urllib.parse.quote(use)))
-        if not (data.get("records") or {}).get("data"):
-            raise RuntimeError("Empty option-chain-v3 payload (check expiry / session)")
+        last_exc: Exception | None = None
+        data: dict[str, Any] | None = None
+        use = expiry
+        for attempt in range(2):
+            try:
+                opener = _opener()
+                info = _get_json(opener, INFO)
+                use = pick_expiry(info, expiry)
+                try:
+                    data = _get_json(opener, CHAIN.format(expiry=urllib.parse.quote(use)))
+                except Exception:
+                    # Legacy indices endpoint (full chain; filter expiry in build if present)
+                    data = _get_json(opener, CHAIN_LEGACY)
+                if (data.get("records") or {}).get("data"):
+                    break
+                raise RuntimeError("Empty option-chain payload (check expiry / session)")
+            except Exception as exc:  # noqa: BLE001
+                last_exc = exc
+                data = None
+                time.sleep(0.6 * (attempt + 1))
+        if not data:
+            raise last_exc or RuntimeError("NSE option chain fetch failed")
+        # Legacy payload may include multiple expiries — prefer selected when present
+        recs = (data.get("records") or {}).get("data") or []
+        if use and recs and any(r.get("expiryDate") for r in recs):
+            filtered = [r for r in recs if r.get("expiryDate") == use]
+            if filtered:
+                data = dict(data)
+                data["records"] = dict(data.get("records") or {})
+                data["records"]["data"] = filtered
+                data["records"]["expiryDates"] = list(
+                    (data["records"].get("expiryDates") or []) or [use]
+                )
+        if not use:
+            raise RuntimeError("No NSE expiry resolved")
         payload = build_payload(data, use, strike_range, step, max_stale, prev, centre_strike)
     except Exception as exc:  # noqa: BLE001 – surface any fetch failure in schema
-        payload = error_payload(str(exc), strike_range, step, max_stale)
+        msg = str(exc)
+        if "403" in msg or "Forbidden" in msg or "Access Denied" in msg:
+            msg = (
+                f"{msg} — NSE blocked this cloud IP. Use local http://127.0.0.1:8765/ "
+                "for live OI/bid-ask (Yahoo CPR/VWAP/VIX still work on Vercel)."
+            )
+        payload = error_payload(msg, strike_range, step, max_stale)
 
     # Rotate snapshots only on usable or partial success with strikes
     if payload.get("status") in ("ok", "partial") and payload.get("strikes"):
