@@ -118,6 +118,29 @@
   .dom-bid { color: var(--green); font-weight: 650; }
   .dom-ask { color: var(--red); font-weight: 650; }
   .dom-bal { color: var(--amber); font-weight: 650; }
+  .sc-detail-grid {
+    display: grid; gap: 12px; grid-template-columns: repeat(2, minmax(0, 1fr));
+    margin-top: 14px;
+  }
+  @media (max-width: 900px) {
+    .sc-detail-grid { grid-template-columns: 1fr; }
+  }
+  .sc-leg {
+    background: #141c26; border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px;
+  }
+  .sc-leg h3 {
+    margin: 0 0 10px; font-size: 0.95rem; font-weight: 700;
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  }
+  .sc-leg h3 .tag { font-size: 0.72rem; font-weight: 650; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; }
+  .sc-leg .kv { font-size: 0.88rem; }
+  .sc-favour {
+    margin: 0 0 12px; font-size: 1.05rem; font-weight: 700; letter-spacing: 0.02em;
+  }
+  .sc-favour .why { font-size: 0.82rem; font-weight: 500; color: var(--muted); margin-left: 8px; }
+  .sc-favour.ce { color: var(--ce); }
+  .sc-favour.pe { color: var(--pe); }
+  .sc-favour.mixed { color: var(--wait); }
 </style>
 </head>
 <body>
@@ -147,6 +170,7 @@
         <button class="btn" id="scCheckBtn" type="button">Check</button>
       </div>
       <p id="scMeta" style="margin:0 0 8px;color:var(--muted);font-size:0.82rem"></p>
+      <p id="scFavour" class="sc-favour mixed" style="display:none"></p>
       <div id="scError" class="err" style="display:none;margin-bottom:10px"></div>
       <div style="overflow-x:auto">
         <table>
@@ -171,6 +195,7 @@
           </tbody>
         </table>
       </div>
+      <div id="scDetail" class="sc-detail-grid" style="display:none"></div>
     </section>
     <section class="card span-4">
       <div class="card-head">
@@ -855,6 +880,149 @@ function scLegRow(leg) {
     <td>${flow}</td>
   </tr>`;
 }
+function scPx(v) {
+  if (v == null || v === '') return '—';
+  const n = Number(v);
+  return Number.isNaN(n) ? '—' : n.toFixed(2);
+}
+function scLegDetail(leg, spot) {
+  if (!leg) return '';
+  const d = leg.domination || {};
+  const flow = leg.flow || {};
+  const near = leg.near_touch
+    ? `<span class="badge ok">near touch</span>`
+    : `<span class="badge warn">far / skip</span>`;
+  const liq = leg.liquidity || '—';
+  const liqCls = liq === 'ok' ? 'liq-ok' : liq === 'thin' ? 'liq-thin' : liq === 'poor' ? 'liq-poor' : 'liq-unknown';
+  const dist = leg.distance_spot != null
+    ? `${leg.distance_spot > 0 ? '+' : ''}${scPx(leg.distance_spot)} (${leg.distance_spot_pct > 0 ? '+' : ''}${leg.distance_spot_pct ?? '—'}%)`
+    : '—';
+  const spr = leg.spread != null
+    ? `${scPx(leg.spread)}${leg.spread_pct != null ? ` (${leg.spread_pct}%)` : ''}`
+    : '—';
+  const imb = leg.depth_imbalance != null ? Number(leg.depth_imbalance).toFixed(3) : '—';
+  return `<div class="sc-leg">
+    <h3>
+      <span>${leg.side} ${leg.strike != null ? Number(leg.strike) : ''} · ${leg.moneyness || '—'}</span>
+      <span class="tag">${near}</span>
+    </h3>
+    <div class="kv">
+      <span>LTP / Δ</span><span>${scPx(leg.ltp)} · ${scFmtChg(leg.ltp_chg)}</span>
+      <span>Bid / Ask</span><span>${scPx(leg.bid)}×${fmtNum(leg.bid_qty)} · ${scPx(leg.ask)}×${fmtNum(leg.ask_qty)}</span>
+      <span>Mid / Spread</span><span>${scPx(leg.mid)} · ${spr}</span>
+      <span>Domination</span><span class="${scDomClass(d.side)}">${d.label || '—'}${d.ratio != null ? ` · ${d.ratio}×` : ''} · bid ${fmtNum(d.bid_qty)} / ask ${fmtNum(d.ask_qty)}</span>
+      <span>Near-touch note</span><span>${leg.near_touch_note || '—'}</span>
+      <span>Liquidity</span><span class="${liqCls}">${liq}</span>
+      <span>Depth imbalance</span><span>${imb}${leg.far_book_pct != null ? ` · far book ${leg.far_book_pct}%` : ''}</span>
+      <span>OI / Δ / Vol</span><span>${fmtNum(leg.oi)} · ${scFmtChg(leg.oi_chg)} · ${fmtNum(leg.volume)}</span>
+      <span>IV</span><span>${leg.iv != null ? leg.iv : '—'}</span>
+      <span>Intrinsic / Extrinsic</span><span>${scPx(leg.intrinsic)} · ${scPx(leg.extrinsic)}</span>
+      <span>Strike vs spot</span><span>${dist}${spot != null ? ` · spot ${scPx(spot)}` : ''}</span>
+      <span>OI flow</span><span>${flow.label || leg.flow_label || '—'} <span style="color:var(--muted)">(${flow.detail || leg.flow_detail || '—'})</span></span>
+      <span>BAG / FAG</span><span>${scPx(leg.bag)} · ${scPx(leg.fag)}</span>
+      <span>Prefer / note</span><span>${leg.order_prefer || '—'} · ${leg.order_note || '—'}</span>
+    </div>
+  </div>`;
+}
+function renderStrikeDetail(d) {
+  const legs = d.legs || {};
+  const cards = ['CE', 'PE'].map((s) => scLegDetail(legs[s], d.spot)).filter(Boolean).join('');
+  const box = $('scDetail');
+  if (!cards) {
+    box.style.display = 'none';
+    box.innerHTML = '';
+    return;
+  }
+  box.style.display = 'grid';
+  box.innerHTML = cards;
+}
+function scFavourCaption(d) {
+  const legs = d.legs || {};
+  const ce = legs.CE;
+  const pe = legs.PE;
+  let score = 0; // + = favour CE, − = favour PE
+  const why = [];
+
+  function flowCode(leg) {
+    return (leg && leg.flow && leg.flow.code) || '';
+  }
+  function applyFlow(leg, side) {
+    if (!leg) return;
+    const code = flowCode(leg);
+    // CE writing / PE long buildup → PE lean; PE writing / CE long buildup → CE lean
+    if (side === 'CE') {
+      if (code === 'writing') { score -= 2; why.push('CE writing'); }
+      else if (code === 'long_buildup') { score += 2; why.push('CE long buildup'); }
+      else if (code === 'long_unwinding') { score -= 1; why.push('CE unwinding'); }
+      else if (code === 'short_covering') { score += 1; why.push('CE short covering'); }
+    } else {
+      if (code === 'writing') { score += 2; why.push('PE writing'); }
+      else if (code === 'long_buildup') { score -= 2; why.push('PE long buildup'); }
+      else if (code === 'long_unwinding') { score += 1; why.push('PE unwinding'); }
+      else if (code === 'short_covering') { score -= 1; why.push('PE short covering'); }
+    }
+  }
+  function applyDom(leg, side) {
+    if (!leg || !leg.near_touch) return;
+    const dom = (leg.domination && leg.domination.side) || '';
+    // Ask-heavy = more offer / selling lean; Bid-heavy = buying lean
+    if (side === 'CE') {
+      if (dom === 'ask') { score -= 1; why.push('CE ask dominates'); }
+      else if (dom === 'bid') { score += 1; why.push('CE bid dominates'); }
+    } else {
+      if (dom === 'ask') { score += 1; why.push('PE ask dominates'); }
+      else if (dom === 'bid') { score -= 1; why.push('PE bid dominates'); }
+    }
+  }
+  applyFlow(ce, 'CE');
+  applyFlow(pe, 'PE');
+  applyDom(ce, 'CE');
+  applyDom(pe, 'PE');
+
+  const el = $('scFavour');
+  el.classList.remove('ce', 'pe', 'mixed');
+  if (!ce && !pe) {
+    el.style.display = 'none';
+    el.textContent = '';
+    return;
+  }
+  let label = 'Favour: Mixed';
+  let cls = 'mixed';
+  if (score >= 2) { label = 'Favour: CE'; cls = 'ce'; }
+  else if (score <= -2) { label = 'Favour: PE'; cls = 'pe'; }
+  else if (score > 0) { label = 'Favour: CE (mild)'; cls = 'ce'; }
+  else if (score < 0) { label = 'Favour: PE (mild)'; cls = 'pe'; }
+  const buildup = scBuildupDominates(d);
+  el.classList.add(cls);
+  el.style.display = 'block';
+  const reason = why.length ? why.slice(0, 4).join(' · ') : 'balanced tape';
+  const buildupLine = buildup
+    ? `<div class="why" style="display:block;margin:6px 0 0;margin-left:0;font-size:0.9rem;font-weight:650;color:inherit">Buildup dominates: ${buildup}</div>`
+    : '';
+  el.innerHTML = `${label}<span class="why">${reason}</span>${buildupLine}`;
+}
+function scBuildupDominates(d) {
+  const legs = d.legs || {};
+  const ranked = [];
+  ['CE', 'PE'].forEach((side) => {
+    const leg = legs[side];
+    if (!leg) return;
+    const code = (leg.flow && leg.flow.code) || '';
+    if (!code || code === 'unknown' || code === 'flat') return;
+    const oiChg = Math.abs(Number(leg.oi_chg) || 0);
+    const vol = Number(leg.volume) || 0;
+    const label = leg.flow_label || (leg.flow && leg.flow.label) || code;
+    // Weight OI Δ first, volume as tie-break
+    ranked.push({ side, code, label, score: oiChg * 1000 + vol });
+  });
+  if (!ranked.length) return '';
+  ranked.sort((a, b) => b.score - a.score);
+  const top = ranked[0];
+  if (ranked.length > 1 && ranked[0].score === ranked[1].score) {
+    return `Mixed (${top.side} ${top.label} ≈ ${ranked[1].side} ${ranked[1].label})`;
+  }
+  return `${top.side} — ${top.label}`;
+}
 async function strikeCheck() {
   const query = ($('scQuery').value || '').trim();
   $('scError').style.display = 'none';
@@ -866,6 +1034,8 @@ async function strikeCheck() {
   }
   $('scCheckBtn').disabled = true;
   $('scMeta').textContent = `Fetching “${query}”…`;
+  $('scFavour').style.display = 'none';
+  $('scDetail').style.display = 'none';
   try {
     const r = await fetch('/api/strike-check', {
       method: 'POST',
@@ -883,7 +1053,9 @@ async function strikeCheck() {
       }
       $('scError').textContent = msg;
       $('scMeta').textContent = '';
+      $('scFavour').style.display = 'none';
       $('scRows').innerHTML = '<tr><td colspan="12" style="text-align:left;color:var(--muted)">No data</td></tr>';
+      $('scDetail').style.display = 'none';
       return;
     }
     const parsed = d.parsed || {};
@@ -894,10 +1066,14 @@ async function strikeCheck() {
     const legs = d.legs || {};
     const rows = ['CE', 'PE'].map((s) => scLegRow(legs[s])).filter(Boolean).join('');
     $('scRows').innerHTML = rows || '<tr><td colspan="12" style="text-align:left;color:var(--muted)">No legs</td></tr>';
+    scFavourCaption(d);
+    renderStrikeDetail(d);
   } catch (e) {
     $('scError').style.display = 'block';
     $('scError').textContent = String(e);
     $('scMeta').textContent = '';
+    $('scFavour').style.display = 'none';
+    $('scDetail').style.display = 'none';
   } finally {
     $('scCheckBtn').disabled = false;
   }

@@ -1216,6 +1216,15 @@ def _leg_from_opt(
     vol = _inum(opt.get("totalTradedVolume"))
     flow = oi_flow_label(float(oi_chg) if oi_chg is not None else None, ltp_chg)
     dom = q.get("domination") or {}
+    intrinsic = 0.0
+    if spot > 0:
+        if side == "CE":
+            intrinsic = max(0.0, spot - float(strike))
+        else:
+            intrinsic = max(0.0, float(strike) - spot)
+    extrinsic = round(max(0.0, ltp - intrinsic), 2) if ltp else None
+    dist = round(float(strike) - spot, 2) if spot > 0 else None
+    dist_pct = round(dist / spot * 100.0, 2) if spot > 0 and dist is not None else None
     return {
         "side": side,
         "strike": float(strike),
@@ -1229,19 +1238,31 @@ def _leg_from_opt(
         "ask": q.get("ask"),
         "bid_qty": q.get("bid_qty"),
         "ask_qty": q.get("ask_qty"),
+        "mid": q.get("mid"),
         "spread": q.get("spread"),
         "spread_pct": q.get("spread_pct"),
         "near_touch": q.get("near_touch"),
         "near_touch_note": q.get("near_touch_note"),
+        "far_book_pct": q.get("far_book_pct"),
+        "depth_imbalance": q.get("depth_imbalance"),
         "domination": dom,
         "domination_label": dom.get("label") or "—",
         "moneyness": q.get("moneyness"),
         "liquidity": q.get("liquidity"),
+        "intrinsic": round(intrinsic, 2),
+        "extrinsic": extrinsic,
+        "distance_spot": dist,
+        "distance_spot_pct": dist_pct,
         "flow": flow,
         "flow_label": flow.get("label") or "—",
+        "flow_detail": flow.get("detail") or "—",
         "order_block": q.get("order_block"),
+        "order_block_low": q.get("order_block_low"),
+        "order_block_high": q.get("order_block_high"),
         "bag": q.get("bag"),
         "fag": q.get("fag"),
+        "order_prefer": q.get("order_prefer"),
+        "order_note": q.get("order_note"),
     }
 
 
