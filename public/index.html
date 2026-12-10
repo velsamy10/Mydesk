@@ -101,6 +101,23 @@
     border-radius: 6px; padding: 4px 10px; cursor: pointer; font-weight: 650;
   }
   .modal-close:hover { background: #2d3d50; }
+  .strike-form {
+    display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; margin-bottom: 12px;
+  }
+  .strike-form label {
+    display: flex; flex-direction: column; gap: 4px;
+    font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); font-weight: 650;
+  }
+  .strike-form input, .strike-form select {
+    background: #243040; color: var(--text); border: 1px solid var(--line);
+    border-radius: 6px; padding: 8px 10px; min-width: 110px; font-size: 0.92rem;
+  }
+  .strike-form input#scQuery {
+    min-width: min(520px, 70vw); width: min(560px, 72vw); font-size: 0.95rem;
+  }
+  .dom-bid { color: var(--green); font-weight: 650; }
+  .dom-ask { color: var(--red); font-weight: 650; }
+  .dom-bal { color: var(--amber); font-weight: 650; }
 </style>
 </head>
 <body>
@@ -118,6 +135,43 @@
 <main>
   <div id="error" class="err" style="display:none"></div>
   <div class="grid">
+    <section class="card span-12">
+      <h2>Option strike check</h2>
+      <p style="margin:0 0 10px;color:var(--muted);font-size:0.82rem">
+        One box — e.g. <em>hdfc dec 870</em>, <em>nifty 15th dec 25600</em>, <em>powergrid 265 ce</em>. Optional CE/PE; otherwise both. Local NSE.
+      </p>
+      <div class="strike-form">
+        <label>Query
+          <input id="scQuery" type="text" placeholder="hdfc dec 870" autocomplete="off" spellcheck="false"/>
+        </label>
+        <button class="btn" id="scCheckBtn" type="button">Check</button>
+      </div>
+      <p id="scMeta" style="margin:0 0 8px;color:var(--muted);font-size:0.82rem"></p>
+      <div id="scError" class="err" style="display:none;margin-bottom:10px"></div>
+      <div style="overflow-x:auto">
+        <table>
+          <thead>
+            <tr>
+              <th>Side</th>
+              <th>LTP</th>
+              <th>Δ</th>
+              <th>Bid×qty</th>
+              <th>Ask×qty</th>
+              <th>Dom</th>
+              <th>OI</th>
+              <th>OI Δ</th>
+              <th>Vol</th>
+              <th>IV</th>
+              <th>Mny</th>
+              <th>Flow</th>
+            </tr>
+          </thead>
+          <tbody id="scRows">
+            <tr><td colspan="12" style="text-align:left;color:var(--muted)">Type a query, then Check</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
     <section class="card span-4">
       <div class="card-head">
         <h2>Call suggestion</h2>
@@ -768,6 +822,88 @@ $('logoutBtn').onclick = async () => {
   await fetch('/api/logout', { method: 'POST', credentials: 'same-origin' });
   location.href = '/login.html';
 };
+
+function scDomClass(side) {
+  if (side === 'bid') return 'dom-bid';
+  if (side === 'ask') return 'dom-ask';
+  if (side === 'balanced') return 'dom-bal';
+  return 'neu';
+}
+function scFmtChg(v) {
+  if (v == null || v === '') return '—';
+  const n = Number(v);
+  if (Number.isNaN(n)) return '—';
+  const s = (n > 0 ? '+' : '') + n;
+  return `<span class="${n > 0 ? 'pos' : n < 0 ? 'neg' : 'neu'}">${s}</span>`;
+}
+function scLegRow(leg) {
+  if (!leg) return '';
+  const d = leg.domination || {};
+  const flow = leg.flow_label || (leg.flow && leg.flow.label) || '—';
+  return `<tr>
+    <td><strong>${leg.side}</strong></td>
+    <td>${leg.ltp != null ? Number(leg.ltp).toFixed(2) : '—'}</td>
+    <td>${scFmtChg(leg.ltp_chg)}</td>
+    <td>${leg.bid != null ? Number(leg.bid).toFixed(2) : '—'}×${fmtNum(leg.bid_qty)}</td>
+    <td>${leg.ask != null ? Number(leg.ask).toFixed(2) : '—'}×${fmtNum(leg.ask_qty)}</td>
+    <td class="${scDomClass(d.side)}">${d.label || leg.domination_label || '—'}${d.ratio != null ? ` (${d.ratio}×)` : ''}</td>
+    <td>${fmtNum(leg.oi)}</td>
+    <td>${scFmtChg(leg.oi_chg)}</td>
+    <td>${fmtNum(leg.volume)}</td>
+    <td>${leg.iv != null ? leg.iv : '—'}</td>
+    <td>${leg.moneyness || '—'}</td>
+    <td>${flow}</td>
+  </tr>`;
+}
+async function strikeCheck() {
+  const query = ($('scQuery').value || '').trim();
+  $('scError').style.display = 'none';
+  $('scError').textContent = '';
+  if (!query) {
+    $('scError').style.display = 'block';
+    $('scError').textContent = 'Try: hdfc dec 870   or   nifty 15th dec 25600';
+    return;
+  }
+  $('scCheckBtn').disabled = true;
+  $('scMeta').textContent = `Fetching “${query}”…`;
+  try {
+    const r = await fetch('/api/strike-check', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ query }),
+    });
+    if (r.status === 401) { location.href = '/login.html'; return; }
+    const d = await r.json();
+    if (!d || !d.ok) {
+      $('scError').style.display = 'block';
+      let msg = (d && d.error) ? d.error : 'Strike check failed';
+      if (d && d.nearby_strikes && d.nearby_strikes.length) {
+        msg += ` · nearby: ${d.nearby_strikes.join(', ')}`;
+      }
+      $('scError').textContent = msg;
+      $('scMeta').textContent = '';
+      $('scRows').innerHTML = '<tr><td colspan="12" style="text-align:left;color:var(--muted)">No data</td></tr>';
+      return;
+    }
+    const parsed = d.parsed || {};
+    $('scMeta').textContent =
+      `${d.symbol} ${d.strike} ${d.side}` +
+      (parsed.expiry || d.expiry ? ` · ${d.expiry}` : '') +
+      ` · spot ${d.spot ?? '—'} · ATM ${d.atm_strike ?? '—'} · NSE ${d.chain_timestamp || '—'} · ${d.fetched_at || ''}`;
+    const legs = d.legs || {};
+    const rows = ['CE', 'PE'].map((s) => scLegRow(legs[s])).filter(Boolean).join('');
+    $('scRows').innerHTML = rows || '<tr><td colspan="12" style="text-align:left;color:var(--muted)">No legs</td></tr>';
+  } catch (e) {
+    $('scError').style.display = 'block';
+    $('scError').textContent = String(e);
+    $('scMeta').textContent = '';
+  } finally {
+    $('scCheckBtn').disabled = false;
+  }
+}
+$('scCheckBtn').onclick = () => { strikeCheck(); };
+$('scQuery').addEventListener('keydown', (e) => { if (e.key === 'Enter') strikeCheck(); });
 function openWhyModal() { $('whyModal').classList.add('open'); }
 function closeWhyModal() { $('whyModal').classList.remove('open'); }
 $('whyCallBtn').onclick = openWhyModal;

@@ -23,6 +23,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import sys
 import time
 import urllib.error
@@ -38,6 +39,10 @@ IST = timezone(timedelta(hours=5, minutes=30), name="IST")
 BASE = "https://www.nseindia.com"
 INFO = "https://www.nseindia.com/api/option-chain-contract-info?symbol=NIFTY"
 CHAIN = "https://www.nseindia.com/api/option-chain-v3?type=Indices&symbol=NIFTY&expiry={expiry}"
+CHAIN_V3 = (
+    "https://www.nseindia.com/api/option-chain-v3"
+    "?type={type}&symbol={symbol}&expiry={expiry}"
+)
 UA = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
     "AppleWebKit/537.36 (KHTML, like Gecko) "
@@ -45,6 +50,9 @@ UA = (
 )
 # Fallback chain API (same cookie session) — some edges still serve this
 CHAIN_LEGACY = "https://www.nseindia.com/api/option-chain-indices?symbol=NIFTY"
+INDEX_SYMBOLS = frozenset(
+    {"NIFTY", "BANKNIFTY", "FINNIFTY", "MIDCPNIFTY", "NIFTYNXT50", "NIFTYFPI"}
+)
 
 ROOT = Path(__file__).resolve().parent
 # Vercel serverless FS is read-only except /tmp
@@ -1154,6 +1162,496 @@ def print_summary(payload: dict[str, Any]) -> None:
     print("=" * 72)
 
 
+def oi_flow_label(oi_chg: float | None, ltp_chg: float | None) -> dict[str, Any]:
+    """Classify OI + premium: writing / long buildup / unwinding / short covering."""
+    if oi_chg is None or ltp_chg is None:
+        return {"code": "unknown", "label": "—", "detail": "Need OI Δ and LTP Δ"}
+    oi_up = oi_chg > 0
+    oi_dn = oi_chg < 0
+    px_up = ltp_chg > 0
+    px_dn = ltp_chg < 0
+    if oi_up and px_dn:
+        return {
+            "code": "writing",
+            "label": "Writing (short buildup)",
+            "detail": "OI↑ + premium↓",
+        }
+    if oi_up and px_up:
+        return {
+            "code": "long_buildup",
+            "label": "Long buildup",
+            "detail": "OI↑ + premium↑",
+        }
+    if oi_dn and px_dn:
+        return {
+            "code": "long_unwinding",
+            "label": "Long unwinding",
+            "detail": "OI↓ + premium↓",
+        }
+    if oi_dn and px_up:
+        return {
+            "code": "short_covering",
+            "label": "Short covering",
+            "detail": "OI↓ + premium↑",
+        }
+    return {"code": "flat", "label": "Flat / mixed", "detail": "Little OI or premium change"}
+
+
+def _leg_from_opt(
+    opt: dict[str, Any] | None,
+    strike: float,
+    spot: float,
+    side: str,
+    atm: float | None,
+) -> dict[str, Any] | None:
+    if not isinstance(opt, dict) or not opt:
+        return None
+    q = extract_side_quote(opt, strike, spot, side, atm)
+    oi = _inum(opt.get("openInterest"))
+    oi_chg_raw = opt.get("changeinOpenInterest")
+    oi_chg = _inum(oi_chg_raw) if oi_chg_raw is not None else None
+    ltp = _fnum(opt.get("lastPrice"))
+    ltp_chg_raw = opt.get("change")
+    ltp_chg = _fnum(ltp_chg_raw) if ltp_chg_raw is not None else None
+    vol = _inum(opt.get("totalTradedVolume"))
+    flow = oi_flow_label(float(oi_chg) if oi_chg is not None else None, ltp_chg)
+    dom = q.get("domination") or {}
+    return {
+        "side": side,
+        "strike": float(strike),
+        "ltp": round(ltp, 2) if ltp else None,
+        "ltp_chg": round(ltp_chg, 2) if ltp_chg is not None else None,
+        "oi": oi,
+        "oi_chg": oi_chg,
+        "volume": vol,
+        "iv": _iv_of(opt),
+        "bid": q.get("bid"),
+        "ask": q.get("ask"),
+        "bid_qty": q.get("bid_qty"),
+        "ask_qty": q.get("ask_qty"),
+        "spread": q.get("spread"),
+        "spread_pct": q.get("spread_pct"),
+        "near_touch": q.get("near_touch"),
+        "near_touch_note": q.get("near_touch_note"),
+        "domination": dom,
+        "domination_label": dom.get("label") or "—",
+        "moneyness": q.get("moneyness"),
+        "liquidity": q.get("liquidity"),
+        "flow": flow,
+        "flow_label": flow.get("label") or "—",
+        "order_block": q.get("order_block"),
+        "bag": q.get("bag"),
+        "fag": q.get("fag"),
+    }
+
+
+SYMBOL_ALIASES: dict[str, str] = {
+    "nifty": "NIFTY",
+    "banknifty": "BANKNIFTY",
+    "bnifty": "BANKNIFTY",
+    "bn": "BANKNIFTY",
+    "finnifty": "FINNIFTY",
+    "midcpnifty": "MIDCPNIFTY",
+    "hdfc": "HDFCBANK",
+    "hdfcbank": "HDFCBANK",
+    "hdfcb": "HDFCBANK",
+    "indianbank": "INDIANB",
+    "indiabank": "INDIANB",
+    "indianb": "INDIANB",
+    "powergrid": "POWERGRID",
+    "pwrgrid": "POWERGRID",
+    "pwgrid": "POWERGRID",
+    "reliance": "RELIANCE",
+    "reli": "RELIANCE",
+    "sbi": "SBIN",
+    "sbin": "SBIN",
+    "infy": "INFY",
+    "infosys": "INFY",
+    "tcs": "TCS",
+    "itc": "ITC",
+    "icici": "ICICIBANK",
+    "icicibank": "ICICIBANK",
+    "axis": "AXISBANK",
+    "axisbank": "AXISBANK",
+    "kotak": "KOTAKBANK",
+    "kotakbank": "KOTAKBANK",
+    "lt": "LT",
+    "lnt": "LT",
+    "ongc": "ONGC",
+    "ntpc": "NTPC",
+    "tatasteel": "TATASTEEL",
+    "tatamotors": "TATAMOTORS",
+    "bajfinance": "BAJFINANCE",
+    "bajajfinance": "BAJFINANCE",
+}
+
+_MONTH_MAP: dict[str, int] = {
+    "jan": 1,
+    "january": 1,
+    "feb": 2,
+    "february": 2,
+    "mar": 3,
+    "march": 3,
+    "apr": 4,
+    "april": 4,
+    "may": 5,
+    "jun": 6,
+    "june": 6,
+    "jul": 7,
+    "july": 7,
+    "aug": 8,
+    "august": 8,
+    "sep": 9,
+    "sept": 9,
+    "september": 9,
+    "oct": 10,
+    "october": 10,
+    "nov": 11,
+    "november": 11,
+    "dec": 12,
+    "december": 12,
+}
+
+
+def parse_option_query(query: str) -> dict[str, Any]:
+    """
+    Parse free text like:
+      hdfc dec 870
+      nifty 15th dec 25600
+      indianbank 970 ce december
+      HDFCBANK 29-Dec-2026 870 CE
+    """
+    raw = (query or "").strip()
+    if not raw:
+        return {"ok": False, "error": "Type something like: hdfc dec 870"}
+
+    text = re.sub(r"[,|/]+", " ", raw)
+    text = re.sub(r"\s+", " ", text).strip()
+    low = text.lower()
+
+    side = "BOTH"
+    m_side = re.search(r"\b(ce|pe|call|calls|put|puts)\b", low)
+    if m_side:
+        tok = m_side.group(1)
+        side = "CE" if tok.startswith("c") else "PE"
+        low = (low[: m_side.start()] + " " + low[m_side.end() :]).strip()
+
+    expiry_exact: str | None = None
+    month: int | None = None
+    day: int | None = None
+    year: int | None = None
+
+    m_full = re.search(r"\b(\d{1,2})-([A-Za-z]{3})-(\d{4})\b", text, re.I)
+    if m_full:
+        try:
+            dt = datetime.strptime(
+                f"{int(m_full.group(1)):02d}-{m_full.group(2).title()}-{m_full.group(3)}",
+                "%d-%b-%Y",
+            )
+            expiry_exact = dt.strftime("%d-%b-%Y")
+            low = re.sub(
+                r"\b\d{1,2}-[A-Za-z]{3}-\d{4}\b", " ", low, count=1, flags=re.I
+            ).strip()
+        except ValueError:
+            expiry_exact = None
+
+    if expiry_exact is None:
+        m_day_mon = re.search(
+            r"\b(\d{1,2})(?:st|nd|rd|th)?\s*"
+            r"(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|"
+            r"jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|"
+            r"nov(?:ember)?|dec(?:ember)?)\b"
+            r"(?:\s+(20\d{2}))?",
+            low,
+        )
+        if m_day_mon:
+            day = int(m_day_mon.group(1))
+            mon_key = m_day_mon.group(2)
+            month = _MONTH_MAP.get(mon_key) or _MONTH_MAP.get(mon_key[:3])
+            if m_day_mon.group(3):
+                year = int(m_day_mon.group(3))
+            low = (low[: m_day_mon.start()] + " " + low[m_day_mon.end() :]).strip()
+        else:
+            m_mon = re.search(
+                r"\b(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|"
+                r"jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|"
+                r"nov(?:ember)?|dec(?:ember)?)\b"
+                r"(?:\s+(20\d{2}))?",
+                low,
+            )
+            if m_mon:
+                mon_key = m_mon.group(1)
+                month = _MONTH_MAP.get(mon_key) or _MONTH_MAP.get(mon_key[:3])
+                if m_mon.group(2):
+                    year = int(m_mon.group(2))
+                low = (low[: m_mon.start()] + " " + low[m_mon.end() :]).strip()
+
+    nums = [float(x) for x in re.findall(r"\b\d+(?:\.\d+)?\b", low)]
+    low_no_num = re.sub(r"\b\d+(?:\.\d+)?\b", " ", low)
+    low_no_num = re.sub(r"\s+", " ", low_no_num).strip()
+
+    if not nums:
+        return {
+            "ok": False,
+            "error": "Could not find strike — try: hdfc dec 870",
+            "query": raw,
+        }
+    # Prefer largest number as strike (day already stripped when day+month matched)
+    strike = max(nums)
+
+    tokens = [t for t in re.split(r"[^a-z0-9]+", low_no_num) if t]
+    # drop leftover month words if any
+    tokens = [t for t in tokens if t not in _MONTH_MAP and t not in ("st", "nd", "rd", "th")]
+    if not tokens:
+        return {
+            "ok": False,
+            "error": "Could not find symbol — try: nifty 15th dec 25600",
+            "query": raw,
+        }
+
+    # longest alias match on joined / first tokens
+    symbol: str | None = None
+    joined = "".join(tokens)
+    if joined in SYMBOL_ALIASES:
+        symbol = SYMBOL_ALIASES[joined]
+    elif tokens[0] in SYMBOL_ALIASES:
+        symbol = SYMBOL_ALIASES[tokens[0]]
+    else:
+        # try multi-token aliases like indian bank
+        for n in range(len(tokens), 0, -1):
+            key = "".join(tokens[:n])
+            if key in SYMBOL_ALIASES:
+                symbol = SYMBOL_ALIASES[key]
+                break
+            key2 = " ".join(tokens[:n])
+            if key2.replace(" ", "") in SYMBOL_ALIASES:
+                symbol = SYMBOL_ALIASES[key2.replace(" ", "")]
+                break
+        if symbol is None:
+            symbol = tokens[0].upper()
+
+    return {
+        "ok": True,
+        "query": raw,
+        "symbol": symbol,
+        "strike": strike,
+        "side": side,
+        "expiry": expiry_exact,
+        "expiry_month": month,
+        "expiry_day": day,
+        "expiry_year": year,
+    }
+
+
+def resolve_expiry_from_hint(
+    expiries: list[str],
+    exact: str | None = None,
+    month: int | None = None,
+    day: int | None = None,
+    year: int | None = None,
+) -> str:
+    """Pick NSE expiry string from exact date or month/day hint."""
+    if exact:
+        return pick_expiry({"expiryDates": expiries}, exact)
+    if not expiries:
+        raise RuntimeError("No expiry dates from NSE")
+    if month is None:
+        return pick_expiry({"expiryDates": expiries}, None)
+
+    now = datetime.now(IST)
+    y = year or now.year
+    parsed: list[tuple[datetime, str]] = []
+    for e in expiries:
+        try:
+            parsed.append((datetime.strptime(e, "%d-%b-%Y"), e))
+        except ValueError:
+            continue
+    if not parsed:
+        return pick_expiry({"expiryDates": expiries}, None)
+
+    # Same calendar month (+ optional day), prefer upcoming / current year
+    candidates = [p for p in parsed if p[0].month == month and (year is None or p[0].year == y)]
+    if not candidates and year is None:
+        candidates = [p for p in parsed if p[0].month == month and p[0].year == y + 1]
+    if not candidates:
+        candidates = [p for p in parsed if p[0].month == month]
+    if day is not None and candidates:
+        day_hits = [p for p in candidates if p[0].day == day]
+        if day_hits:
+            candidates = day_hits
+        else:
+            # closest day in that month set
+            candidates = sorted(candidates, key=lambda p: abs(p[0].day - day))
+    if not candidates:
+        raise RuntimeError(f"No expiry matching month={month} day={day} in {expiries[:8]}")
+    # Prefer not expired; else nearest
+    today = now.date()
+    future = [p for p in candidates if p[0].date() >= today]
+    pick = future[0] if future else candidates[-1]
+    return pick[1]
+
+
+def check_option_strike(
+    symbol: str | None = None,
+    strike: float | int | None = None,
+    side: str = "BOTH",
+    expiry: str | None = None,
+    query: str | None = None,
+) -> dict[str, Any]:
+    """
+    Live NSE L1 check for one equity/index option strike.
+    Pass structured fields, or a free-text `query` like "hdfc dec 870".
+    """
+    parsed_query: dict[str, Any] | None = None
+    month_hint: int | None = None
+    day_hint: int | None = None
+    year_hint: int | None = None
+
+    if query and str(query).strip():
+        parsed_query = parse_option_query(str(query))
+        if not parsed_query.get("ok"):
+            return parsed_query
+        symbol = parsed_query["symbol"]
+        strike = parsed_query["strike"]
+        side = parsed_query.get("side") or side or "BOTH"
+        if parsed_query.get("expiry"):
+            expiry = parsed_query["expiry"]
+        month_hint = parsed_query.get("expiry_month")
+        day_hint = parsed_query.get("expiry_day")
+        year_hint = parsed_query.get("expiry_year")
+
+    sym = (symbol or "").strip().upper()
+    if not sym:
+        return {"ok": False, "error": "Symbol required — try: hdfc dec 870"}
+    try:
+        k = float(strike)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return {"ok": False, "error": "Strike must be a number — try: nifty 15th dec 25600"}
+    side_u = (side or "BOTH").strip().upper()
+    if side_u not in ("CE", "PE", "BOTH"):
+        return {"ok": False, "error": "Side must be CE, PE, or BOTH"}
+
+    chain_type = "Indices" if sym in INDEX_SYMBOLS else "Equity"
+    try:
+        opener = _opener()
+        info_url = (
+            f"{BASE}/api/option-chain-contract-info?symbol={urllib.parse.quote(sym)}"
+        )
+        info = _get_json(opener, info_url)
+        expiries = list(info.get("expiryDates") or [])
+        if expiry and str(expiry).strip():
+            use = pick_expiry(info, str(expiry).strip())
+        elif month_hint is not None:
+            use = resolve_expiry_from_hint(
+                expiries, None, month_hint, day_hint, year_hint
+            )
+        else:
+            use = pick_expiry(info, None)
+        url = CHAIN_V3.format(
+            type=chain_type,
+            symbol=urllib.parse.quote(sym),
+            expiry=urllib.parse.quote(use),
+        )
+        data = _get_json(opener, url)
+        recs = (data.get("records") or {}).get("data") or []
+        if use and recs and any(r.get("expiryDate") for r in recs):
+            filtered = [r for r in recs if r.get("expiryDate") == use]
+            if filtered:
+                recs = filtered
+        if not recs:
+            return {
+                "ok": False,
+                "error": f"No chain rows for {sym} {use}",
+                "symbol": sym,
+                "expiry": use,
+            }
+        spot = _fnum((data.get("records") or {}).get("underlyingValue"))
+        strike_prices = [
+            _fnum(r.get("strikePrice"))
+            for r in recs
+            if r.get("strikePrice") is not None
+        ]
+        atm = (
+            min(strike_prices, key=lambda s: abs(s - spot))
+            if strike_prices and spot > 0
+            else None
+        )
+        row = next(
+            (
+                r
+                for r in recs
+                if abs(_fnum(r.get("strikePrice")) - k) < 0.01
+            ),
+            None,
+        )
+        if row is None:
+            nearby = sorted(strike_prices, key=lambda s: abs(s - k))[:8]
+            return {
+                "ok": False,
+                "error": f"Strike {k:g} not in chain",
+                "symbol": sym,
+                "expiry": use,
+                "spot": spot or None,
+                "nearby_strikes": nearby,
+            }
+
+        legs: dict[str, Any] = {}
+        if side_u in ("CE", "BOTH"):
+            ce = _leg_from_opt(row.get("CE"), k, spot, "CE", atm)
+            if ce:
+                legs["CE"] = ce
+        if side_u in ("PE", "BOTH"):
+            pe = _leg_from_opt(row.get("PE"), k, spot, "PE", atm)
+            if pe:
+                legs["PE"] = pe
+        if not legs:
+            return {
+                "ok": False,
+                "error": f"No {side_u} quote at strike {k:g}",
+                "symbol": sym,
+                "expiry": use,
+                "spot": spot or None,
+            }
+
+        primary = legs.get("CE") or legs.get("PE")
+        out: dict[str, Any] = {
+            "ok": True,
+            "symbol": sym,
+            "underlying_type": chain_type,
+            "expiry": use,
+            "strike": k,
+            "side": side_u,
+            "spot": round(spot, 2) if spot else None,
+            "atm_strike": atm,
+            "chain_timestamp": (data.get("records") or {}).get("timestamp"),
+            "fetched_at": datetime.now(IST).strftime("%Y-%m-%d %H:%M:%S IST"),
+            "legs": legs,
+            "summary": {
+                "ltp": (primary or {}).get("ltp"),
+                "domination_label": (primary or {}).get("domination_label"),
+                "flow_label": (primary or {}).get("flow_label"),
+            },
+            "expiries": list(info.get("expiryDates") or [])[:12],
+        }
+        if parsed_query:
+            out["query"] = parsed_query.get("query")
+            out["parsed"] = {
+                "symbol": sym,
+                "strike": k,
+                "side": side_u,
+                "expiry": use,
+            }
+        return out
+    except Exception as exc:  # noqa: BLE001
+        msg = str(exc)
+        if "403" in msg or "Forbidden" in msg or "Access Denied" in msg:
+            msg = (
+                f"{msg} — NSE blocked this cloud IP. Use local "
+                "http://127.0.0.1:8765/ for live strike checks."
+            )
+        return {"ok": False, "error": msg, "symbol": sym}
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="NSE option-chain OI for current strike ± N (default ±3)")
     ap.add_argument("--expiry", default=None, help="NSE expiry dd-Mon-yyyy")
@@ -1162,7 +1660,17 @@ def main() -> int:
     ap.add_argument("--step", type=int, default=DEFAULT_STEP, help="Strike interval (NIFTY=50)")
     ap.add_argument("--max-stale", type=int, default=DEFAULT_STALE, help="Seconds before freshness=stale")
     ap.add_argument("--watch", type=int, default=0, help="Poll every N seconds (min 60). 0 = once")
+    ap.add_argument("--check-symbol", default=None, help="Ad-hoc strike check symbol (e.g. HDFCBANK)")
+    ap.add_argument("--check-strike", type=float, default=None, help="Ad-hoc strike price")
+    ap.add_argument("--check-side", default="BOTH", help="CE, PE, or BOTH")
     args = ap.parse_args()
+
+    if args.check_symbol is not None and args.check_strike is not None:
+        out = check_option_strike(
+            args.check_symbol, args.check_strike, args.check_side, args.expiry
+        )
+        print(json.dumps(out, indent=2, default=str))
+        return 0 if out.get("ok") else 1
 
     watch = int(args.watch)
     if watch and watch < 60:

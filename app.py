@@ -282,4 +282,26 @@ def app(environ, start_response):
         except Exception as exc:  # noqa: BLE001
             return _json(start_response, 500, {"ok": False, "error": str(exc), "signal": {"call": "WAIT"}})
 
+    if path == "/api/strike-check" and method == "POST":
+        if need_login and not raw_user:
+            return _json(start_response, 401, {"ok": False, "error": "Login required"})
+        try:
+            from external_option_chain_service import check_option_strike
+
+            body = read_json_body(environ) or {}
+            q = str(body.get("query") or "").strip()
+            if q:
+                result = check_option_strike(query=q)
+            else:
+                result = check_option_strike(
+                    str(body.get("symbol") or ""),
+                    body.get("strike"),
+                    str(body.get("side") or "BOTH"),
+                    (str(body.get("expiry")).strip() or None) if body.get("expiry") else None,
+                )
+            result["username"] = user
+            return _json(start_response, 200 if result.get("ok") else 400, result)
+        except Exception as exc:  # noqa: BLE001
+            return _json(start_response, 500, {"ok": False, "error": str(exc)})
+
     return _json(start_response, 404, {"error": "not found", "path": path})
