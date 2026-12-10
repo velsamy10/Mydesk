@@ -27,7 +27,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
-APP_VERSION = "1.3"
+APP_VERSION = "1.4"
 # Fixed IST offset (no tzdata package required on Windows)
 IST = timezone(timedelta(hours=5, minutes=30), name="IST")
 
@@ -1124,22 +1124,6 @@ HTML = r"""<!DOCTYPE html>
   .dom-bid { color: var(--green); font-weight: 650; }
   .dom-ask { color: var(--red); font-weight: 650; }
   .dom-bal { color: var(--amber); font-weight: 650; }
-  .sc-detail-grid {
-    display: grid; gap: 12px; grid-template-columns: repeat(2, minmax(0, 1fr));
-    margin-top: 14px;
-  }
-  @media (max-width: 900px) {
-    .sc-detail-grid { grid-template-columns: 1fr; }
-  }
-  .sc-leg {
-    background: #141c26; border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px;
-  }
-  .sc-leg h3 {
-    margin: 0 0 10px; font-size: 0.95rem; font-weight: 700;
-    display: flex; align-items: center; justify-content: space-between; gap: 8px;
-  }
-  .sc-leg h3 .tag { font-size: 0.72rem; font-weight: 650; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; }
-  .sc-leg .kv { font-size: 0.88rem; }
   .sc-favour {
     margin: 0 0 12px; font-size: 1.05rem; font-weight: 700; letter-spacing: 0.02em;
   }
@@ -1171,8 +1155,9 @@ HTML = r"""<!DOCTYPE html>
       </p>
       <div class="strike-form">
         <label>Query
-          <input id="scQuery" type="text" placeholder="hdfc dec 870" autocomplete="off" spellcheck="false"/>
+          <input id="scQuery" type="text" placeholder="hdfc dec 870" list="scQueryList" autocomplete="off" spellcheck="false"/>
         </label>
+        <datalist id="scQueryList"></datalist>
         <button class="btn" id="scCheckBtn" type="button">Check</button>
       </div>
       <p id="scMeta" style="margin:0 0 8px;color:var(--muted);font-size:0.82rem"></p>
@@ -1201,7 +1186,6 @@ HTML = r"""<!DOCTYPE html>
           </tbody>
         </table>
       </div>
-      <div id="scDetail" class="sc-detail-grid" style="display:none"></div>
     </section>
     <section class="card span-4">
       <div class="card-head">
@@ -1854,6 +1838,56 @@ $('logoutBtn').onclick = async () => {
   location.href = '/login.html';
 };
 
+const SC_HISTORY_KEY = 'mydesk_strike_query_day_v1';
+const SC_HISTORY_MAX = 40;
+
+function scIstDayKey() {
+  try {
+    return new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Kolkata',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(new Date()); // YYYY-MM-DD
+  } catch (e) {
+    return new Date().toISOString().slice(0, 10);
+  }
+}
+function loadStrikeQueryHistory() {
+  try {
+    const raw = localStorage.getItem(SC_HISTORY_KEY);
+    if (!raw) return [];
+    const obj = JSON.parse(raw);
+    if (!obj || obj.day !== scIstDayKey() || !Array.isArray(obj.items)) return [];
+    return obj.items.map((x) => String(x || '').trim()).filter(Boolean);
+  } catch (e) {
+    return [];
+  }
+}
+function saveStrikeQueryHistory(items) {
+  try {
+    localStorage.setItem(SC_HISTORY_KEY, JSON.stringify({
+      day: scIstDayKey(),
+      items: items.slice(0, SC_HISTORY_MAX),
+    }));
+  } catch (e) { /* ignore quota */ }
+}
+function rememberStrikeQuery(query) {
+  const q = String(query || '').trim();
+  if (!q) return;
+  const key = q.toLowerCase();
+  const prev = loadStrikeQueryHistory().filter((x) => x.toLowerCase() !== key);
+  prev.unshift(q);
+  saveStrikeQueryHistory(prev);
+  renderStrikeQueryDatalist();
+}
+function renderStrikeQueryDatalist() {
+  const list = $('scQueryList');
+  if (!list) return;
+  const items = loadStrikeQueryHistory();
+  list.innerHTML = items.map((q) => `<option value="${String(q).replace(/"/g, '&quot;')}"></option>`).join('');
+}
+
 function scDomClass(side) {
   if (side === 'bid') return 'dom-bid';
   if (side === 'ask') return 'dom-ask';
@@ -1885,62 +1919,6 @@ function scLegRow(leg) {
     <td>${leg.moneyness || '—'}</td>
     <td>${flow}</td>
   </tr>`;
-}
-function scPx(v) {
-  if (v == null || v === '') return '—';
-  const n = Number(v);
-  return Number.isNaN(n) ? '—' : n.toFixed(2);
-}
-function scLegDetail(leg, spot) {
-  if (!leg) return '';
-  const d = leg.domination || {};
-  const flow = leg.flow || {};
-  const near = leg.near_touch
-    ? `<span class="badge ok">near touch</span>`
-    : `<span class="badge warn">far / skip</span>`;
-  const liq = leg.liquidity || '—';
-  const liqCls = liq === 'ok' ? 'liq-ok' : liq === 'thin' ? 'liq-thin' : liq === 'poor' ? 'liq-poor' : 'liq-unknown';
-  const dist = leg.distance_spot != null
-    ? `${leg.distance_spot > 0 ? '+' : ''}${scPx(leg.distance_spot)} (${leg.distance_spot_pct > 0 ? '+' : ''}${leg.distance_spot_pct ?? '—'}%)`
-    : '—';
-  const spr = leg.spread != null
-    ? `${scPx(leg.spread)}${leg.spread_pct != null ? ` (${leg.spread_pct}%)` : ''}`
-    : '—';
-  const imb = leg.depth_imbalance != null ? Number(leg.depth_imbalance).toFixed(3) : '—';
-  return `<div class="sc-leg">
-    <h3>
-      <span>${leg.side} ${leg.strike != null ? Number(leg.strike) : ''} · ${leg.moneyness || '—'}</span>
-      <span class="tag">${near}</span>
-    </h3>
-    <div class="kv">
-      <span>LTP / Δ</span><span>${scPx(leg.ltp)} · ${scFmtChg(leg.ltp_chg)}</span>
-      <span>Bid / Ask</span><span>${scPx(leg.bid)}×${fmtNum(leg.bid_qty)} · ${scPx(leg.ask)}×${fmtNum(leg.ask_qty)}</span>
-      <span>Mid / Spread</span><span>${scPx(leg.mid)} · ${spr}</span>
-      <span>Domination</span><span class="${scDomClass(d.side)}">${d.label || '—'}${d.ratio != null ? ` · ${d.ratio}×` : ''} · bid ${fmtNum(d.bid_qty)} / ask ${fmtNum(d.ask_qty)}</span>
-      <span>Near-touch note</span><span>${leg.near_touch_note || '—'}</span>
-      <span>Liquidity</span><span class="${liqCls}">${liq}</span>
-      <span>Depth imbalance</span><span>${imb}${leg.far_book_pct != null ? ` · far book ${leg.far_book_pct}%` : ''}</span>
-      <span>OI / Δ / Vol</span><span>${fmtNum(leg.oi)} · ${scFmtChg(leg.oi_chg)} · ${fmtNum(leg.volume)}</span>
-      <span>IV</span><span>${leg.iv != null ? leg.iv : '—'}</span>
-      <span>Intrinsic / Extrinsic</span><span>${scPx(leg.intrinsic)} · ${scPx(leg.extrinsic)}</span>
-      <span>Strike vs spot</span><span>${dist}${spot != null ? ` · spot ${scPx(spot)}` : ''}</span>
-      <span>OI flow</span><span>${flow.label || leg.flow_label || '—'} <span style="color:var(--muted)">(${flow.detail || leg.flow_detail || '—'})</span></span>
-      <span>BAG / FAG</span><span>${scPx(leg.bag)} · ${scPx(leg.fag)}</span>
-      <span>Prefer / note</span><span>${leg.order_prefer || '—'} · ${leg.order_note || '—'}</span>
-    </div>
-  </div>`;
-}
-function renderStrikeDetail(d) {
-  const legs = d.legs || {};
-  const cards = ['CE', 'PE'].map((s) => scLegDetail(legs[s], d.spot)).filter(Boolean).join('');
-  const box = $('scDetail');
-  if (!cards) {
-    box.style.display = 'none';
-    box.innerHTML = '';
-    return;
-  }
-  box.style.display = 'grid';
-  box.innerHTML = cards;
 }
 function scFavourCaption(d) {
   const legs = d.legs || {};
@@ -2041,7 +2019,6 @@ async function strikeCheck() {
   $('scCheckBtn').disabled = true;
   $('scMeta').textContent = `Fetching “${query}”…`;
   $('scFavour').style.display = 'none';
-  $('scDetail').style.display = 'none';
   try {
     const r = await fetch('/api/strike-check', {
       method: 'POST',
@@ -2061,7 +2038,6 @@ async function strikeCheck() {
       $('scMeta').textContent = '';
       $('scFavour').style.display = 'none';
       $('scRows').innerHTML = '<tr><td colspan="12" style="text-align:left;color:var(--muted)">No data</td></tr>';
-      $('scDetail').style.display = 'none';
       return;
     }
     const parsed = d.parsed || {};
@@ -2069,23 +2045,24 @@ async function strikeCheck() {
       `${d.symbol} ${d.strike} ${d.side}` +
       (parsed.expiry || d.expiry ? ` · ${d.expiry}` : '') +
       ` · spot ${d.spot ?? '—'} · ATM ${d.atm_strike ?? '—'} · NSE ${d.chain_timestamp || '—'} · ${d.fetched_at || ''}`;
+    rememberStrikeQuery(query);
     const legs = d.legs || {};
     const rows = ['CE', 'PE'].map((s) => scLegRow(legs[s])).filter(Boolean).join('');
     $('scRows').innerHTML = rows || '<tr><td colspan="12" style="text-align:left;color:var(--muted)">No legs</td></tr>';
     scFavourCaption(d);
-    renderStrikeDetail(d);
   } catch (e) {
     $('scError').style.display = 'block';
     $('scError').textContent = String(e);
     $('scMeta').textContent = '';
     $('scFavour').style.display = 'none';
-    $('scDetail').style.display = 'none';
   } finally {
     $('scCheckBtn').disabled = false;
   }
 }
 $('scCheckBtn').onclick = () => { strikeCheck(); };
 $('scQuery').addEventListener('keydown', (e) => { if (e.key === 'Enter') strikeCheck(); });
+$('scQuery').addEventListener('focus', () => { renderStrikeQueryDatalist(); });
+renderStrikeQueryDatalist();
 function openWhyModal() { $('whyModal').classList.add('open'); }
 function closeWhyModal() { $('whyModal').classList.remove('open'); }
 $('whyCallBtn').onclick = openWhyModal;
