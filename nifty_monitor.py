@@ -1125,12 +1125,16 @@ HTML = r"""<!DOCTYPE html>
   .dom-ask { color: var(--red); font-weight: 650; }
   .dom-bal { color: var(--amber); font-weight: 650; }
   .sc-favour {
-    margin: 0 0 12px; font-size: 1.05rem; font-weight: 700; letter-spacing: 0.02em;
+    margin: 0 0 12px; padding: 10px 12px; border-radius: 8px;
+    border: 1px solid var(--line); background: #141c26;
+    font-size: 0.95rem; font-weight: 600; line-height: 1.45;
   }
-  .sc-favour .why { font-size: 0.82rem; font-weight: 500; color: var(--muted); margin-left: 8px; }
-  .sc-favour.ce { color: var(--ce); }
-  .sc-favour.pe { color: var(--pe); }
-  .sc-favour.mixed { color: var(--wait); }
+  .sc-favour .lean { font-size: 1.1rem; font-weight: 750; margin-bottom: 4px; }
+  .sc-favour .plain { color: var(--text); font-weight: 550; margin-bottom: 6px; }
+  .sc-favour .bits { color: var(--muted); font-size: 0.82rem; font-weight: 500; }
+  .sc-favour.ce .lean { color: var(--ce); }
+  .sc-favour.pe .lean { color: var(--pe); }
+  .sc-favour.mixed .lean { color: var(--wait); }
 </style>
 </head>
 <body>
@@ -1920,49 +1924,61 @@ function scLegRow(leg) {
     <td>${flow}</td>
   </tr>`;
 }
+function scFlowPlainForBuyer(side, code) {
+  // Captions for an option BUYER (which side is friendlier to buy)
+  const map = {
+    CE: {
+      writing: 'CE writers dumping premium — bad for CE buyers; prefer PE',
+      long_buildup: 'CE buyers in control (OI↑ premium↑) — favours buying CE',
+      long_unwinding: 'CE longs exiting (OI↓ premium↓) — not favours CE buyers',
+      short_covering: 'CE shorts covering (OI↓ premium↑) — favours buying CE',
+      flat: 'CE flow flat for buyers',
+      unknown: 'CE buyer edge unclear',
+    },
+    PE: {
+      writing: 'PE writers dumping premium — bad for PE buyers; prefer CE',
+      long_buildup: 'PE buyers in control (OI↑ premium↑) — favours buying PE',
+      long_unwinding: 'PE longs exiting (OI↓ premium↓) — not favours PE buyers',
+      short_covering: 'PE shorts covering (OI↓ premium↑) — favours buying PE',
+      flat: 'PE flow flat for buyers',
+      unknown: 'PE buyer edge unclear',
+    },
+  };
+  return (map[side] && map[side][code]) || `${side} flow ${code || '—'}`;
+}
+function scFlowShort(leg) {
+  if (!leg) return '—';
+  const code = (leg.flow && leg.flow.code) || 'unknown';
+  const detail = (leg.flow && leg.flow.detail) || '';
+  const name = ({
+    writing: 'Writing',
+    long_buildup: 'Long buildup',
+    long_unwinding: 'Long unwinding',
+    short_covering: 'Short covering',
+    flat: 'Flat',
+    unknown: '—',
+  })[code] || code;
+  return detail ? `${name} (${detail})` : name;
+}
+function scBuyerScore(side, code) {
+  // + = favours buying that side; − = against buying that side
+  if (side === 'CE') {
+    if (code === 'long_buildup') return 2;
+    if (code === 'short_covering') return 2;
+    if (code === 'writing') return -2;
+    if (code === 'long_unwinding') return -2;
+  } else if (side === 'PE') {
+    if (code === 'long_buildup') return 2;
+    if (code === 'short_covering') return 2;
+    if (code === 'writing') return -2;
+    if (code === 'long_unwinding') return -2;
+  }
+  return 0;
+}
 function scFavourCaption(d) {
   const legs = d.legs || {};
   const ce = legs.CE;
   const pe = legs.PE;
-  let score = 0; // + = favour CE, − = favour PE
-  const why = [];
-
-  function flowCode(leg) {
-    return (leg && leg.flow && leg.flow.code) || '';
-  }
-  function applyFlow(leg, side) {
-    if (!leg) return;
-    const code = flowCode(leg);
-    // CE writing / PE long buildup → PE lean; PE writing / CE long buildup → CE lean
-    if (side === 'CE') {
-      if (code === 'writing') { score -= 2; why.push('CE writing'); }
-      else if (code === 'long_buildup') { score += 2; why.push('CE long buildup'); }
-      else if (code === 'long_unwinding') { score -= 1; why.push('CE unwinding'); }
-      else if (code === 'short_covering') { score += 1; why.push('CE short covering'); }
-    } else {
-      if (code === 'writing') { score += 2; why.push('PE writing'); }
-      else if (code === 'long_buildup') { score -= 2; why.push('PE long buildup'); }
-      else if (code === 'long_unwinding') { score += 1; why.push('PE unwinding'); }
-      else if (code === 'short_covering') { score -= 1; why.push('PE short covering'); }
-    }
-  }
-  function applyDom(leg, side) {
-    if (!leg || !leg.near_touch) return;
-    const dom = (leg.domination && leg.domination.side) || '';
-    // Ask-heavy = more offer / selling lean; Bid-heavy = buying lean
-    if (side === 'CE') {
-      if (dom === 'ask') { score -= 1; why.push('CE ask dominates'); }
-      else if (dom === 'bid') { score += 1; why.push('CE bid dominates'); }
-    } else {
-      if (dom === 'ask') { score += 1; why.push('PE ask dominates'); }
-      else if (dom === 'bid') { score -= 1; why.push('PE bid dominates'); }
-    }
-  }
-  applyFlow(ce, 'CE');
-  applyFlow(pe, 'PE');
-  applyDom(ce, 'CE');
-  applyDom(pe, 'PE');
-
   const el = $('scFavour');
   el.classList.remove('ce', 'pe', 'mixed');
   if (!ce && !pe) {
@@ -1970,42 +1986,82 @@ function scFavourCaption(d) {
     el.textContent = '';
     return;
   }
-  let label = 'Favour: Mixed';
-  let cls = 'mixed';
-  if (score >= 2) { label = 'Favour: CE'; cls = 'ce'; }
-  else if (score <= -2) { label = 'Favour: PE'; cls = 'pe'; }
-  else if (score > 0) { label = 'Favour: CE (mild)'; cls = 'ce'; }
-  else if (score < 0) { label = 'Favour: PE (mild)'; cls = 'pe'; }
-  const buildup = scBuildupDominates(d);
-  el.classList.add(cls);
-  el.style.display = 'block';
-  const reason = why.length ? why.slice(0, 4).join(' · ') : 'balanced tape';
-  const buildupLine = buildup
-    ? `<div class="why" style="display:block;margin:6px 0 0;margin-left:0;font-size:0.9rem;font-weight:650;color:inherit">Buildup dominates: ${buildup}</div>`
-    : '';
-  el.innerHTML = `${label}<span class="why">${reason}</span>${buildupLine}`;
-}
-function scBuildupDominates(d) {
-  const legs = d.legs || {};
+
+  // Buyer view: + = buy CE, − = buy PE
+  let score = 0;
   const ranked = [];
-  ['CE', 'PE'].forEach((side) => {
-    const leg = legs[side];
+  function weigh(leg, side) {
     if (!leg) return;
     const code = (leg.flow && leg.flow.code) || '';
     if (!code || code === 'unknown' || code === 'flat') return;
     const oiChg = Math.abs(Number(leg.oi_chg) || 0);
     const vol = Number(leg.volume) || 0;
-    const label = leg.flow_label || (leg.flow && leg.flow.label) || code;
-    // Weight OI Δ first, volume as tie-break
-    ranked.push({ side, code, label, score: oiChg * 1000 + vol });
-  });
-  if (!ranked.length) return '';
-  ranked.sort((a, b) => b.score - a.score);
-  const top = ranked[0];
-  if (ranked.length > 1 && ranked[0].score === ranked[1].score) {
-    return `Mixed (${top.side} ${top.label} ≈ ${ranked[1].side} ${ranked[1].label})`;
+    const edge = scBuyerScore(side, code);
+    ranked.push({ side, code, w: oiChg * 1000 + vol, edge, leg });
+    // Map each side’s buyer-edge onto CE vs PE choice
+    if (side === 'CE') score += edge;
+    else score -= edge; // PE buyer-friendly → lean PE
   }
-  return `${top.side} — ${top.label}`;
+  weigh(ce, 'CE');
+  weigh(pe, 'PE');
+
+  // Mild L1 book tilt for buyers: bid-heavy = easier to buy; ask-heavy = chasing
+  function bookTilt(leg, side) {
+    if (!leg || !leg.near_touch) return;
+    const dom = (leg.domination && leg.domination.side) || '';
+    if (side === 'CE') {
+      if (dom === 'bid') score += 0.5;
+      else if (dom === 'ask') score -= 0.5;
+    } else {
+      if (dom === 'bid') score -= 0.5;
+      else if (dom === 'ask') score += 0.5;
+    }
+  }
+  bookTilt(ce, 'CE');
+  bookTilt(pe, 'PE');
+
+  ranked.sort((a, b) => b.w - a.w);
+  const top = ranked[0];
+
+  let lean = 'Mixed — no clear buy side';
+  let cls = 'mixed';
+  if (score >= 2) { lean = 'Buy CE'; cls = 'ce'; }
+  else if (score <= -2) { lean = 'Buy PE'; cls = 'pe'; }
+  else if (score > 0) { lean = 'Buy CE (mild)'; cls = 'ce'; }
+  else if (score < 0) { lean = 'Buy PE (mild)'; cls = 'pe'; }
+
+  let plain = 'Flows cancel out for an option buyer — wait for clearer OI.';
+  if (top) {
+    plain = scFlowPlainForBuyer(top.side, top.code);
+    if (lean.startsWith('Buy CE') && top.side === 'PE') {
+      plain = `Buy lean CE. Strongest OI tape: ${scFlowPlainForBuyer('PE', top.code)}`;
+    } else if (lean.startsWith('Buy PE') && top.side === 'CE') {
+      plain = `Buy lean PE. Strongest OI tape: ${scFlowPlainForBuyer('CE', top.code)}`;
+    } else if (lean.startsWith('Mixed') && top) {
+      plain = `Strongest OI tape: ${scFlowPlainForBuyer(top.side, top.code)}`;
+    }
+  }
+
+  const bits = [];
+  if (ce) {
+    const c = (ce.flow && ce.flow.code) || '';
+    const ceBuyer = scBuyerScore('CE', c);
+    const tag = ceBuyer > 0 ? 'helps CE buyer' : ceBuyer < 0 ? 'hurts CE buyer' : 'neutral';
+    bits.push(`CE: ${scFlowShort(ce)} → ${tag}`);
+  }
+  if (pe) {
+    const c = (pe.flow && pe.flow.code) || '';
+    const peBuyer = scBuyerScore('PE', c);
+    const tag = peBuyer > 0 ? 'helps PE buyer' : peBuyer < 0 ? 'hurts PE buyer' : 'neutral';
+    bits.push(`PE: ${scFlowShort(pe)} → ${tag}`);
+  }
+
+  el.classList.add(cls);
+  el.style.display = 'block';
+  el.innerHTML =
+    `<div class="lean">${lean}</div>` +
+    `<div class="plain">${plain}</div>` +
+    `<div class="bits">${bits.join(' · ')}</div>`;
 }
 async function strikeCheck() {
   const query = ($('scQuery').value || '').trim();
