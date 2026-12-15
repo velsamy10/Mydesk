@@ -27,7 +27,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
-APP_VERSION = "1.9"
+APP_VERSION = "1.11"
 # Fixed IST offset (no tzdata package required on Windows)
 IST = timezone(timedelta(hours=5, minutes=30), name="IST")
 
@@ -1044,10 +1044,11 @@ HTML = r"""<!DOCTYPE html>
   }
   .btn:hover { background: #2d3d50; }
   .btn:disabled { opacity: 0.55; cursor: wait; }
-  main { padding: 20px 24px 40px; }
+  html, body { width: 100%; }
+  main { padding: 12px 16px 28px; width: 100%; max-width: none; box-sizing: border-box; }
   .card {
     background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px;
-    max-width: 1100px;
+    width: 100%; max-width: none; box-sizing: border-box;
   }
   .card h2 { margin: 0 0 12px; font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); font-weight: 600; }
   .pos { color: var(--green); font-weight: 650; }
@@ -1060,16 +1061,16 @@ HTML = r"""<!DOCTYPE html>
   tr.centre { background: rgba(212, 160, 23, 0.12); }
   .err { background: #3a1c1c; border-color: #7a3030; color: #ffb4b4; padding: 12px 14px; border-radius: 8px; }
   .strike-form {
-    display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; margin-bottom: 12px;
+    display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; margin-bottom: 12px; width: 100%;
   }
   .strike-form label {
-    display: flex; flex-direction: column; gap: 4px;
+    display: flex; flex-direction: column; gap: 4px; flex: 1 1 auto; min-width: 240px;
     font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); font-weight: 650;
   }
   .strike-form input {
     background: #243040; color: var(--text); border: 1px solid var(--line);
     border-radius: 6px; padding: 8px 10px; font-size: 0.95rem;
-    min-width: min(520px, 70vw); width: min(560px, 72vw);
+    width: 100%; min-width: 0;
   }
   .dom-bid { color: var(--green); font-weight: 650; }
   .dom-ask { color: var(--red); font-weight: 650; }
@@ -1102,7 +1103,7 @@ HTML = r"""<!DOCTYPE html>
   }
   .kv {
     display: grid; grid-template-columns: 1fr auto; gap: 8px 12px;
-    font-size: 0.9rem; max-width: 720px;
+    font-size: 0.9rem;
   }
   .kv span:first-child { color: var(--muted); }
   .sc-panels {
@@ -1178,15 +1179,19 @@ HTML = r"""<!DOCTYPE html>
         <span>Strength</span><span id="scCallStrength">—</span>
         <span>Score</span><span id="scCallScore">—</span>
         <span>Price action</span><span id="scCallPA">—</span>
+        <span>Spot → strike</span><span id="scCallSpotStrike">—</span>
+        <span>Day change</span><span id="scCallDayChg">—</span>
+        <span>Day H / L</span><span id="scCallHL">—</span>
+        <span>Near extreme</span><span id="scCallNear">—</span>
       </div>
       <ul class="call-reasons" id="scCallReasons"></ul>
     </div>
     <p id="scFavour" class="sc-favour mixed" style="display:none"></p>
     <div id="scError" class="err" style="display:none;margin-bottom:10px"></div>
 
-    <div class="sc-section-title">OI band (±5)</div>
+    <div class="sc-section-title">OI band (±5) — with bid/ask domination</div>
     <p id="scOiNote" style="margin:0 0 8px;color:var(--muted);font-size:0.82rem"></p>
-    <div style="overflow-x:auto;margin-bottom:12px">
+    <div style="overflow-x:auto;margin-bottom:12px;width:100%">
       <table>
         <thead>
           <tr>
@@ -1194,14 +1199,16 @@ HTML = r"""<!DOCTYPE html>
             <th>CE OI</th>
             <th>CE Δday</th>
             <th>CE Δsnap</th>
+            <th>CE Dom</th>
             <th>PE OI</th>
             <th>PE Δday</th>
             <th>PE Δsnap</th>
+            <th>PE Dom</th>
             <th>PCR</th>
           </tr>
         </thead>
         <tbody id="scOiRows">
-          <tr><td colspan="8" style="text-align:left;color:var(--muted)">OI band appears after Check</td></tr>
+          <tr><td colspan="10" style="text-align:left;color:var(--muted)">OI band appears after Check</td></tr>
         </tbody>
       </table>
     </div>
@@ -1422,6 +1429,15 @@ function saveBandSnap(symbol, expiry, rows, at) {
     localStorage.setItem(SC_BAND_SNAP_KEY, JSON.stringify(obj));
   } catch (e) { /* ignore */ }
 }
+function scOiDomCell(side, label, ratio, bidQty, askQty) {
+  const cls = scDomClass(side);
+  const ratioBit = ratio != null ? ` ${ratio}×` : '';
+  const qtyBit = (bidQty != null || askQty != null)
+    ? `<div style="font-size:0.72rem;color:var(--muted);font-weight:500">${fmtNum(bidQty)}/${fmtNum(askQty)}</div>`
+    : '';
+  const text = label && label !== '—' ? label : '—';
+  return `<td class="${cls}" style="text-align:left">${text}${ratioBit}${qtyBit}</td>`;
+}
 function bandRowsHtml(rows, centre, prevMap) {
   return (rows || []).map((r) => {
     const k = r.strike;
@@ -1441,12 +1457,14 @@ function bandRowsHtml(rows, centre, prevMap) {
       <td>${fmtNum(ceOi)}</td>
       <td class="${chgClass(r.ce_chg_day)}">${fmtChg(r.ce_chg_day)}</td>
       <td class="${chgClass(ceSnap)}">${fmtChg(ceSnap)}</td>
+      ${scOiDomCell(r.ce_dom_side, r.ce_dom_label, r.ce_dom_ratio, r.ce_bid_qty, r.ce_ask_qty)}
       <td>${fmtNum(peOi)}</td>
       <td class="${chgClass(r.pe_chg_day)}">${fmtChg(r.pe_chg_day)}</td>
       <td class="${chgClass(peSnap)}">${fmtChg(peSnap)}</td>
+      ${scOiDomCell(r.pe_dom_side, r.pe_dom_label, r.pe_dom_ratio, r.pe_bid_qty, r.pe_ask_qty)}
       <td>${pcrS}</td>
     </tr>`;
-  }).join('') || '<tr><td colspan="8">No strike data</td></tr>';
+  }).join('') || '<tr><td colspan="10">No strike data</td></tr>';
 }
 function renderScOiRow(d) {
   const band = d.band;
@@ -1475,14 +1493,18 @@ function renderScOiRow(d) {
   const ceSnap = (prev && ceOi != null && prev.ce_oi != null) ? (ceOi - Number(prev.ce_oi)) : null;
   const peSnap = (prev && peOi != null && prev.pe_oi != null) ? (peOi - Number(prev.pe_oi)) : null;
   const pcr = (ceOi > 0 && peOi != null) ? (peOi / ceOi).toFixed(2) : 'n/a';
+  const ceDom = (ce && ce.domination) || {};
+  const peDom = (pe && pe.domination) || {};
   $('scOiRows').innerHTML = `<tr class="centre">
     <td>★ ${d.strike}</td>
     <td>${fmtNum(ceOi)}</td>
     <td class="${chgClass(ceDay)}">${fmtChg(ceDay)}</td>
     <td class="${chgClass(ceSnap)}">${fmtChg(ceSnap)}</td>
+    ${scOiDomCell(ceDom.side, ceDom.label || (ce && ce.domination_label), ceDom.ratio, ce && ce.bid_qty, ce && ce.ask_qty)}
     <td>${fmtNum(peOi)}</td>
     <td class="${chgClass(peDay)}">${fmtChg(peDay)}</td>
     <td class="${chgClass(peSnap)}">${fmtChg(peSnap)}</td>
+    ${scOiDomCell(peDom.side, peDom.label || (pe && pe.domination_label), peDom.ratio, pe && pe.bid_qty, pe && pe.ask_qty)}
     <td>${pcr}</td>
   </tr>`;
   $('scOiNote').textContent = prev
@@ -1566,6 +1588,54 @@ function scFavourCaption(d) {
   el.textContent = '';
 }
 
+function scClearCallPA() {
+  $('scCallPA').textContent = '—';
+  $('scCallSpotStrike').textContent = '—';
+  $('scCallDayChg').textContent = '—';
+  $('scCallHL').textContent = '—';
+  $('scCallNear').textContent = '—';
+}
+function renderScCallPriceAction(d, c) {
+  const pa = (d.setup && d.setup.price_action) || {};
+  const summary = (c && c.price_action_summary) || '';
+  $('scCallPA').textContent = summary || '—';
+
+  const pts = pa.points_to_strike;
+  const pct = pa.pct_to_strike;
+  const reach = pa.reach || '';
+  if (pa.spot != null && pa.strike != null) {
+    const ptsBit = pts != null ? ` (${pts > 0 ? '+' : ''}${pts} pts` + (pct != null ? ` / ${pct}%` : '') + ')' : '';
+    $('scCallSpotStrike').textContent =
+      `${pa.spot} → ${pa.strike}${ptsBit}${reach ? ' · ' + reach : ''}`;
+  } else {
+    $('scCallSpotStrike').textContent = '—';
+  }
+
+  if (pa.day_change_pct != null) {
+    const n = Number(pa.day_change_pct);
+    const el = $('scCallDayChg');
+    el.textContent = `${n > 0 ? '+' : ''}${n}%` + (pa.prev_close != null ? ` vs prev ${pa.prev_close}` : '');
+    el.className = n > 0 ? 'pos' : n < 0 ? 'neg' : 'neu';
+  } else {
+    $('scCallDayChg').textContent = '—';
+    $('scCallDayChg').className = '';
+  }
+
+  if (pa.day_high != null || pa.day_low != null) {
+    const fromH = pa.points_from_high != null ? ` (−${pa.points_from_high} from H)` : '';
+    const fromL = pa.points_from_low != null ? ` (+${pa.points_from_low} from L)` : '';
+    $('scCallHL').textContent =
+      `H ${pa.day_high ?? '—'} / L ${pa.day_low ?? '—'}${fromH || fromL}`;
+  } else {
+    $('scCallHL').textContent = 'Day H/L n/a (strike distance still used)';
+  }
+
+  const nearBits = [];
+  if (pa.near_day_high) nearBits.push('Near day high — CE breakout bias');
+  if (pa.near_day_low) nearBits.push('Near day low — PE breakdown bias');
+  if (!nearBits.length && pa.spot != null) nearBits.push('Mid-range — wait for extreme or strike reclaim');
+  $('scCallNear').textContent = nearBits.join(' · ') || '—';
+}
 function renderScCall(d) {
   const box = $('scCallBox');
   const callEl = $('scCall');
@@ -1583,7 +1653,7 @@ function renderScCall(d) {
     $('scCallTrend').className = '';
     $('scCallStrength').textContent = '—';
     $('scCallScore').textContent = '—';
-    $('scCallPA').textContent = '—';
+    scClearCallPA();
     $('scCallReasons').innerHTML = '';
     return;
   }
@@ -1598,7 +1668,7 @@ function renderScCall(d) {
   $('scCallStrength').textContent = c.strength || '—';
   const sc = c.score != null ? c.score : '—';
   $('scCallScore').textContent = `${sc} (CE ${c.ce_score ?? '—'} / PE ${c.pe_score ?? '—'})`;
-  $('scCallPA').textContent = c.price_action_summary || '—';
+  renderScCallPriceAction(d, c);
   const reasons = Array.isArray(c.reasons) ? c.reasons : [];
   $('scCallReasons').innerHTML = reasons.map((r) => `<li>${r}</li>`).join('');
 }
@@ -1711,7 +1781,7 @@ async function strikeCheck() {
       $('scMeta').textContent = '';
       $('scFavour').style.display = 'none';
       $('scOiNote').textContent = '';
-      $('scOiRows').innerHTML = '<tr><td colspan="8" style="text-align:left;color:var(--muted)">No data</td></tr>';
+      $('scOiRows').innerHTML = '<tr><td colspan="10" style="text-align:left;color:var(--muted)">No data</td></tr>';
       $('scRows').innerHTML = '<tr><td colspan="10" style="text-align:left;color:var(--muted)">No data</td></tr>';
       renderScExtras(null);
       renderScCall(null);

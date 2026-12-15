@@ -2332,12 +2332,15 @@ def build_listed_strike_band(
     recs: list[dict[str, Any]],
     centre: float,
     half_width: int = INDEX_BAND_RANGE,
+    spot: float = 0.0,
+    atm: float | None = None,
 ) -> list[dict[str, Any]]:
     """
     Build OI rows for centre ± half_width using *listed* strikes (not step math).
-    Matches the Nifty monitor strike-band columns (Δsnap filled by UI cache).
+    Includes near-touch L1 bid/ask domination per CE/PE leg.
     """
     by_k: dict[float, dict[str, Any]] = {}
+    spot_f = float(spot or 0)
     for r in recs:
         ks = r.get("strikePrice")
         if ks is None:
@@ -2345,6 +2348,10 @@ def build_listed_strike_band(
         kf = float(ks)
         ce = r.get("CE") or {}
         pe = r.get("PE") or {}
+        ce_q = extract_side_quote(ce, kf, spot_f, "CE", atm) if isinstance(ce, dict) and ce else {}
+        pe_q = extract_side_quote(pe, kf, spot_f, "PE", atm) if isinstance(pe, dict) and pe else {}
+        ce_dom = ce_q.get("domination") or {}
+        pe_dom = pe_q.get("domination") or {}
         by_k[kf] = {
             "strike": kf,
             "ce_oi": _inum(ce.get("openInterest")),
@@ -2355,6 +2362,16 @@ def build_listed_strike_band(
             "pe_ltp": _fnum(pe.get("lastPrice")),
             "ce_chg_snap": None,
             "pe_chg_snap": None,
+            "ce_dom_side": ce_dom.get("side") or "none",
+            "ce_dom_label": ce_dom.get("label") or "—",
+            "ce_dom_ratio": ce_dom.get("ratio"),
+            "ce_bid_qty": ce_q.get("bid_qty"),
+            "ce_ask_qty": ce_q.get("ask_qty"),
+            "pe_dom_side": pe_dom.get("side") or "none",
+            "pe_dom_label": pe_dom.get("label") or "—",
+            "pe_dom_ratio": pe_dom.get("ratio"),
+            "pe_bid_qty": pe_q.get("bid_qty"),
+            "pe_ask_qty": pe_q.get("ask_qty"),
         }
     if not by_k:
         return []
@@ -2501,7 +2518,9 @@ def check_option_strike(
         # Same OI band for index and stock (default ±INDEX_BAND_RANGE)
         centre = float(k) if k else float(atm or 0)
         use_band_n = band_n if band_n else INDEX_BAND_RANGE
-        band_rows = build_listed_strike_band(recs, centre, use_band_n)
+        band_rows = build_listed_strike_band(
+            recs, centre, use_band_n, spot=float(spot or 0), atm=atm
+        )
 
         setup = assess_strike_setup(
             symbol=sym,
