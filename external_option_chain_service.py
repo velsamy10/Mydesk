@@ -51,8 +51,19 @@ UA = (
 # Fallback chain API (same cookie session) — some edges still serve this
 CHAIN_LEGACY = "https://www.nseindia.com/api/option-chain-indices?symbol=NIFTY"
 INDEX_SYMBOLS = frozenset(
-    {"NIFTY", "BANKNIFTY", "FINNIFTY", "MIDCPNIFTY", "NIFTYNXT50", "NIFTYFPI"}
+    {
+        "NIFTY",
+        "BANKNIFTY",
+        "FINNIFTY",
+        "MIDCPNIFTY",
+        "NIFTYNXT50",
+        "NIFTYFPI",
+        "SENSEX",
+        "BANKEX",
+    }
 )
+# Default half-band for index strike-check → centre ± N listed strikes
+INDEX_BAND_RANGE = 5
 
 ROOT = Path(__file__).resolve().parent
 # Vercel serverless FS is read-only except /tmp
@@ -1268,11 +1279,16 @@ def _leg_from_opt(
 
 SYMBOL_ALIASES: dict[str, str] = {
     "nifty": "NIFTY",
+    "nifty50": "NIFTY",
     "banknifty": "BANKNIFTY",
     "bnifty": "BANKNIFTY",
     "bn": "BANKNIFTY",
     "finnifty": "FINNIFTY",
     "midcpnifty": "MIDCPNIFTY",
+    "midcapnifty": "MIDCPNIFTY",
+    "midcap": "MIDCPNIFTY",
+    "sensex": "SENSEX",
+    "bankex": "BANKEX",
     "hdfc": "HDFCBANK",
     "hdfcbank": "HDFCBANK",
     "hdfcb": "HDFCBANK",
@@ -1304,6 +1320,9 @@ SYMBOL_ALIASES: dict[str, str] = {
     "tatamotors": "TATAMOTORS",
     "bajfinance": "BAJFINANCE",
     "bajajfinance": "BAJFINANCE",
+    "swiggy": "SWIGGY",
+    "zomato": "ETERNAL",
+    "eternal": "ETERNAL",
 }
 
 _MONTH_MAP: dict[str, int] = {
@@ -1349,6 +1368,12 @@ def parse_option_query(query: str) -> dict[str, Any]:
     text = re.sub(r"[,|/]+", " ", raw)
     text = re.sub(r"\s+", " ", text).strip()
     low = text.lower()
+
+    band_range: int | None = None
+    m_band = re.search(r"\b(?:±\s*)?(\d{1,2})\s*strikes?\b", low)
+    if m_band:
+        band_range = max(1, min(10, int(m_band.group(1))))
+        low = (low[: m_band.start()] + " " + low[m_band.end() :]).strip()
 
     side = "BOTH"
     m_side = re.search(r"\b(ce|pe|call|calls|put|puts)\b", low)
@@ -1461,6 +1486,7 @@ def parse_option_query(query: str) -> dict[str, Any]:
         "expiry_month": month,
         "expiry_day": day,
         "expiry_year": year,
+        "band_range": band_range,
     }
 
 
@@ -1512,21 +1538,853 @@ def resolve_expiry_from_hint(
     return pick[1]
 
 
+# Index names for NSE allIndices / equity-stockIndices lookup
+_INDEX_QUOTE_NAME: dict[str, str] = {
+    "NIFTY": "NIFTY 50",
+    "BANKNIFTY": "NIFTY BANK",
+    "FINNIFTY": "NIFTY FINANCIAL SERVICES",
+    "MIDCPNIFTY": "NIFTY MIDSELECT",
+    "NIFTYNXT50": "NIFTY NEXT 50",
+}
+
+
+def fetch_underlying_session(
+    opener: urllib.request.OpenerDirector,
+    symbol: str,
+    chain_type: str,
+) -> dict[str, Any]:
+    """
+    Best-effort day session (open/high/low/prev) for price-action scoring.
+    Soft-fails to {} so strike check still works if quote API blocks.
+    """
+    sym = (symbol or "").strip().upper()
+    try:
+        if chain_type == "Indices":
+            name = _INDEX_QUOTE_NAME.get(sym, sym)
+            # Warm indices page then quote
+            try:
+                warm = urllib.request.Request(
+                    f"{BASE}/market-data/live-market-indices",
+                    headers=_nse_headers("text/html", BASE + "/"),
+                    method="GET",
+                )
+                opener.open(warm, timeout=12).read(256)
+            except Exception:  # noqa: BLE001
+                pass
+            url = f"{BASE}/api/equity-stockIndices?index={urllib.parse.quote(name)}"
+            data = _get_json(opener, url)
+            rows = data.get("data") or []
+            hit = next(
+                (
+                    r
+                    for r in rows
+                    if str(r.get("index") or r.get("indexSymbol") or "").upper()
+                    in (name.upper(), sym, sym.replace("NIFTY", "NIFTY "))
+                ),
+                rows[0] if rows else None,
+            )
+            if not isinstance(hit, dict):
+                return {}
+            last = _fnum(hit.get("last") or hit.get("lastPrice"))
+            prev = _fnum(hit.get("previousClose") or hit.get("previousclose"))
+            high = _fnum(hit.get("high") or hit.get("dayHigh"))
+            low = _fnum(hit.get("low") or hit.get("dayLow"))
+            open_px = _fnum(hit.get("open") or hit.get("openPrice"))
+            chg = _fnum(hit.get("variation") or hit.get("change"))
+            chg_pct = _fnum(hit.get("percentChange") or hit.get("pChange"))
+            if prev > 0 and last > 0 and abs(chg) < 1e-9:
+                chg = round(last - prev, 2)
+            if prev > 0 and last > 0 and abs(chg_pct) < 1e-9:
+                chg_pct = round((last - prev) / prev * 100.0, 2)
+            return {
+                "source": "index",
+                "last": round(last, 2) if last else None,
+                "open": round(open_px, 2) if open_px else None,
+                "day_high": round(high, 2) if high else None,
+                "day_low": round(low, 2) if low else None,
+                "prev_close": round(prev, 2) if prev else None,
+                "change": round(chg, 2) if chg else None,
+                "change_pct": round(chg_pct, 2) if chg_pct else None,
+            }
+
+        # Equity: warm quote page (Akamai often needs this before /api/quote-equity)
+        try:
+            warm = urllib.request.Request(
+                f"{BASE}/get-quotes/equity?symbol={urllib.parse.quote(sym)}",
+                headers=_nse_headers(
+                    "text/html",
+                    f"{BASE}/get-quotes/equity?symbol={urllib.parse.quote(sym)}",
+                ),
+                method="GET",
+            )
+            opener.open(warm, timeout=12).read(256)
+        except Exception:  # noqa: BLE001
+            pass
+        url = f"{BASE}/api/quote-equity?symbol={urllib.parse.quote(sym)}"
+        data = _get_json(opener, url)
+        price = data.get("priceInfo") or {}
+        ih = price.get("intraDayHighLow") or {}
+        last = _fnum(price.get("lastPrice"))
+        prev = _fnum(price.get("previousClose") or price.get("close"))
+        high = _fnum(ih.get("max") or price.get("intraDayHigh") or price.get("high"))
+        low = _fnum(ih.get("min") or price.get("intraDayLow") or price.get("low"))
+        open_px = _fnum(price.get("open") or price.get("openPrice"))
+        chg = _fnum(price.get("change"))
+        chg_pct = _fnum(price.get("pChange"))
+        if not last and not high and not prev:
+            return {}
+        return {
+            "source": "equity",
+            "last": round(last, 2) if last else None,
+            "open": round(open_px, 2) if open_px else None,
+            "day_high": round(high, 2) if high else None,
+            "day_low": round(low, 2) if low else None,
+            "prev_close": round(prev, 2) if prev else None,
+            "change": round(chg, 2) if chg else None,
+            "change_pct": round(chg_pct, 2) if chg_pct else None,
+        }
+    except Exception:  # noqa: BLE001
+        return {}
+
+
+def _buyer_flow_points(code: str) -> int:
+    """Points for an option BUYER of that same side."""
+    return {
+        "long_buildup": 3,
+        "short_covering": 2,
+        "flat": 0,
+        "unknown": 0,
+        "long_unwinding": -2,
+        "writing": -3,
+    }.get(code or "", 0)
+
+
+def _reach_band(dist_pct: float, is_index: bool) -> str:
+    """How reachable the strike is for this expiry from spot (% absolute)."""
+    ad = abs(dist_pct)
+    if is_index:
+        if ad <= 0.45:
+            return "atm_zone"
+        if ad <= 0.90:
+            return "reachable"
+        if ad <= 1.60:
+            return "stretch"
+        return "lottery"
+    if ad <= 2.0:
+        return "atm_zone"
+    if ad <= 4.0:
+        return "reachable"
+    if ad <= 7.0:
+        return "stretch"
+    return "lottery"
+
+
+def assess_strike_setup(
+    *,
+    symbol: str,
+    spot: float,
+    strike: float,
+    atm: float | None,
+    legs: dict[str, Any],
+    side: str,
+    chain_type: str,
+    session: dict[str, Any] | None = None,
+    band_rows: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """
+    Combine price action, breakout distance (points), OI flow, and L1 domination
+    into a buyer-facing setup verdict for the queried strike.
+    """
+    is_index = chain_type == "Indices"
+    sess = session or {}
+    day_high = _fnum(sess.get("day_high")) or None
+    day_low = _fnum(sess.get("day_low")) or None
+    prev_close = _fnum(sess.get("prev_close")) or None
+    day_chg_pct = sess.get("change_pct")
+    if day_chg_pct is None and prev_close and prev_close > 0 and spot > 0:
+        day_chg_pct = round((spot - prev_close) / prev_close * 100.0, 2)
+
+    pts_to_strike = round(float(strike) - float(spot), 2) if spot > 0 else None
+    pct_to_strike = (
+        round(pts_to_strike / spot * 100.0, 2)
+        if spot > 0 and pts_to_strike is not None
+        else None
+    )
+    # Overall label (CE-oriented distance spot→strike); per-side reach computed below
+    reach_overall = (
+        _reach_band(pct_to_strike or 99.0, is_index) if pct_to_strike is not None else "unknown"
+    )
+
+    # Near day extremes → breakout / breakdown readiness
+    near_high = False
+    near_low = False
+    pts_from_high = None
+    pts_from_low = None
+    if spot > 0 and day_high and day_high > 0:
+        pts_from_high = round(day_high - spot, 2)
+        near_high = spot >= day_high * 0.997 or pts_from_high <= max(spot * 0.0025, 2.0)
+    if spot > 0 and day_low and day_low > 0:
+        pts_from_low = round(spot - day_low, 2)
+        near_low = spot <= day_low * 1.003 or pts_from_low <= max(spot * 0.0025, 2.0)
+
+    ce = legs.get("CE")
+    pe = legs.get("PE")
+
+    def _side_reach(which: str, mny: str) -> str:
+        """Reach for buyers of this side — ITM/ATM are not lotteries."""
+        if mny in ("ITM", "ATM"):
+            return "atm_zone"
+        # OTM distance as % of spot
+        if which == "CE":
+            otm_pct = max(0.0, float(strike) - float(spot)) / spot * 100.0 if spot else 99.0
+        else:
+            otm_pct = max(0.0, float(spot) - float(strike)) / spot * 100.0 if spot else 99.0
+        return _reach_band(otm_pct, is_index)
+
+    def _side_pack(leg: dict[str, Any] | None, which: str) -> dict[str, Any]:
+        if not leg:
+            return {
+                "present": False,
+                "score": 0,
+                "grade": "n/a",
+                "points_needed": None,
+                "breakout_ready": False,
+                "checks": [],
+                "notes": [],
+            }
+        flow_code = ((leg.get("flow") or {}).get("code")) or "unknown"
+        flow_pts = _buyer_flow_points(flow_code)
+        dom = leg.get("domination") or {}
+        dom_side = dom.get("side") or "none"
+        # Bid-heavy = resting buyers / easier fill for buyer; ask-heavy = chasing
+        if dom_side == "bid":
+            dom_pts = 1
+        elif dom_side == "ask":
+            dom_pts = -1
+        else:
+            dom_pts = 0
+        mny = leg.get("moneyness") or "—"
+        reach = _side_reach(which, mny)
+        if mny == "ATM":
+            mny_pts = 2
+        elif mny == "ITM":
+            mny_pts = 1
+        else:
+            # OTM depth from reach band
+            mny_pts = {"atm_zone": 2, "reachable": 1, "stretch": -1, "lottery": -3}.get(
+                reach, -1
+            )
+        liq = leg.get("liquidity") or "unknown"
+        liq_pts = {"ok": 1, "thin": 0, "poor": -2, "unknown": 0}.get(liq, 0)
+
+        if which == "CE":
+            # Points spot must rise to tag / reclaim strike
+            points_needed = max(0.0, float(strike) - float(spot)) if spot else None
+            pct_needed = (
+                round(points_needed / spot * 100.0, 2)
+                if spot and points_needed is not None
+                else None
+            )
+            pa_pts = 0
+            if day_chg_pct is not None:
+                if day_chg_pct > 0.4:
+                    pa_pts += 1
+                elif day_chg_pct < -0.4:
+                    pa_pts -= 1
+            if near_high:
+                pa_pts += 2
+            elif day_high and pts_from_high is not None and pts_from_high > max(spot * 0.01, 5):
+                pa_pts -= 1  # failed to hold highs
+            # Breakout ready: bullish day + near high + strike not lottery
+            breakout_ready = bool(
+                (day_chg_pct or 0) > 0
+                and near_high
+                and reach in ("atm_zone", "reachable")
+                and flow_pts >= 0
+            )
+            if mny == "ITM" and (day_chg_pct or 0) > 0 and flow_pts > 0:
+                breakout_ready = True
+            trigger = float(day_high) if day_high else float(strike)
+            trigger_note = (
+                f"CE breakout: hold above day high {day_high:g}"
+                if day_high
+                else f"CE: reclaim / hold above {strike:g}"
+            )
+        else:
+            points_needed = max(0.0, float(spot) - float(strike)) if spot else None
+            pct_needed = (
+                round(points_needed / spot * 100.0, 2)
+                if spot and points_needed is not None
+                else None
+            )
+            pa_pts = 0
+            if day_chg_pct is not None:
+                if day_chg_pct < -0.4:
+                    pa_pts += 1
+                elif day_chg_pct > 0.4:
+                    pa_pts -= 1
+            if near_low:
+                pa_pts += 2
+            elif day_low and pts_from_low is not None and pts_from_low > max(spot * 0.01, 5):
+                pa_pts -= 1
+            breakout_ready = bool(
+                (day_chg_pct or 0) < 0
+                and near_low
+                and reach in ("atm_zone", "reachable")
+                and flow_pts >= 0
+            )
+            if mny == "ITM" and (day_chg_pct or 0) < 0 and flow_pts > 0:
+                breakout_ready = True
+            trigger = float(day_low) if day_low else float(strike)
+            trigger_note = (
+                f"PE breakdown: lose day low {day_low:g}"
+                if day_low
+                else f"PE: break / hold below {strike:g}"
+            )
+
+        reach_pts = {"atm_zone": 2, "reachable": 1, "stretch": -1, "lottery": -3, "unknown": 0}.get(
+            reach, 0
+        )
+        score = flow_pts + dom_pts + mny_pts + liq_pts + pa_pts + reach_pts
+        if breakout_ready:
+            score += 2
+
+        # Neighbor OI wall (selected strike CE OI large → resistance for CE buyers)
+        wall_note = None
+        if band_rows:
+            try:
+                centre_row = next(
+                    (
+                        r
+                        for r in band_rows
+                        if abs(float(r.get("strike") or 0) - float(strike)) < 0.01
+                    ),
+                    None,
+                )
+                if centre_row:
+                    if which == "CE":
+                        ce_ois = [int(r.get("ce_oi") or 0) for r in band_rows]
+                        if ce_ois and int(centre_row.get("ce_oi") or 0) >= max(ce_ois) and max(ce_ois) > 0:
+                            score -= 1
+                            wall_note = f"{strike:g} CE is local OI wall (resistance)"
+                    else:
+                        pe_ois = [int(r.get("pe_oi") or 0) for r in band_rows]
+                        if pe_ois and int(centre_row.get("pe_oi") or 0) >= max(pe_ois) and max(pe_ois) > 0:
+                            score -= 1
+                            wall_note = f"{strike:g} PE is local OI wall (support)"
+            except Exception:  # noqa: BLE001
+                pass
+
+        if score >= 7:
+            grade = "strong"
+        elif score >= 3:
+            grade = "ok"
+        elif score >= 0:
+            grade = "weak"
+        else:
+            grade = "avoid"
+
+        checks = [
+            {
+                "ok": flow_pts > 0,
+                "text": f"OI flow: {leg.get('flow_label') or flow_code} ({(leg.get('flow') or {}).get('detail') or '—'})",
+            },
+            {
+                "ok": dom_pts >= 0 and dom_side != "ask",
+                "text": f"L1 book: {dom.get('label') or '—'}"
+                + (f" ({dom.get('ratio')}×)" if dom.get("ratio") is not None else "")
+                + (" — bid helps buyer entry" if dom_side == "bid" else "")
+                + (" — ask = chasing" if dom_side == "ask" else ""),
+            },
+            {
+                "ok": reach in ("atm_zone", "reachable"),
+                "text": (
+                    f"Distance: {points_needed:g} pts"
+                    + (f" ({pct_needed}%)" if pct_needed is not None else "")
+                    + f" · {reach} · {mny}"
+                    if points_needed is not None
+                    else f"Distance: {reach} · {mny}"
+                ),
+            },
+            {
+                "ok": liq in ("ok", "thin"),
+                "text": f"Liquidity: {liq}"
+                + (
+                    f" · spread {leg.get('spread')} ({leg.get('spread_pct')}%)"
+                    if leg.get("spread") is not None
+                    else ""
+                ),
+            },
+            {
+                "ok": breakout_ready,
+                "text": trigger_note
+                + (
+                    f" · now {pts_from_high:g} pts under high"
+                    if which == "CE" and pts_from_high is not None
+                    else ""
+                )
+                + (
+                    f" · now {pts_from_low:g} pts above low"
+                    if which == "PE" and pts_from_low is not None
+                    else ""
+                ),
+            },
+        ]
+        notes = [
+            f"Moneyness {mny}",
+            f"Score {score}/12 ({grade})",
+        ]
+        if wall_note:
+            notes.append(wall_note)
+        if leg.get("order_prefer"):
+            notes.append(
+                f"Order: {leg.get('order_prefer')} · BAG {leg.get('bag')} / FAG {leg.get('fag')}"
+            )
+
+        return {
+            "present": True,
+            "score": score,
+            "grade": grade,
+            "moneyness": mny,
+            "reach": reach,
+            "points_needed": round(points_needed, 2) if points_needed is not None else None,
+            "pct_needed": pct_needed,
+            "breakout_ready": breakout_ready,
+            "trigger": round(trigger, 2) if trigger else None,
+            "trigger_note": trigger_note,
+            "flow_code": flow_code,
+            "flow_label": leg.get("flow_label"),
+            "domination_side": dom_side,
+            "domination_label": dom.get("label"),
+            "liquidity": liq,
+            "checks": checks,
+            "notes": notes,
+        }
+
+    ce_pack = _side_pack(ce, "CE")
+    pe_pack = _side_pack(pe, "PE")
+
+    # Pick lean for buyer
+    side_u = (side or "BOTH").upper()
+    lean = "WAIT"
+    lean_side = None
+    headline = "No clear buyer setup — wait."
+    if side_u == "CE":
+        lean_side = "CE"
+        if ce_pack["grade"] in ("strong", "ok") and ce_pack["score"] >= 3:
+            lean = "BUY_CE"
+        elif ce_pack["grade"] == "avoid" or ce_pack["score"] < 0:
+            lean = "AVOID_CE"
+        else:
+            lean = "WAIT"
+    elif side_u == "PE":
+        lean_side = "PE"
+        if pe_pack["grade"] in ("strong", "ok") and pe_pack["score"] >= 3:
+            lean = "BUY_PE"
+        elif pe_pack["grade"] == "avoid" or pe_pack["score"] < 0:
+            lean = "AVOID_PE"
+        else:
+            lean = "WAIT"
+    else:
+        # BOTH — compare scores
+        cs, ps = ce_pack["score"], pe_pack["score"]
+        if cs >= 3 and cs >= ps + 2 and ce_pack["grade"] != "avoid":
+            lean, lean_side = "BUY_CE", "CE"
+        elif ps >= 3 and ps >= cs + 2 and pe_pack["grade"] != "avoid":
+            lean, lean_side = "BUY_PE", "PE"
+        elif cs >= 3 and ps >= 3 and abs(cs - ps) <= 1:
+            lean, lean_side = "WAIT", None
+        elif max(cs, ps) < 1:
+            lean, lean_side = "WAIT", None
+        elif cs > ps:
+            lean, lean_side = ("BUY_CE" if cs >= 3 else "WAIT"), "CE"
+        else:
+            lean, lean_side = ("BUY_PE" if ps >= 3 else "WAIT"), "PE"
+
+    pack = ce_pack if lean_side == "CE" else pe_pack if lean_side == "PE" else None
+    if lean.startswith("BUY") and pack:
+        ready = " · breakout ready" if pack.get("breakout_ready") else ""
+        pts = pack.get("points_needed")
+        pts_bit = f" · {pts:g} pts to strike" if pts is not None else ""
+        headline = (
+            f"{lean.replace('_', ' ')} ({pack.get('grade')}){ready}{pts_bit} · "
+            f"{pack.get('flow_label') or '—'} · {pack.get('domination_label') or '—'}"
+        )
+    elif lean.startswith("AVOID") and pack:
+        headline = (
+            f"{lean.replace('_', ' ')} — {pack.get('grade')} setup "
+            f"({pack.get('reach')}, {pack.get('flow_label') or '—'})"
+        )
+    elif pack:
+        headline = (
+            f"WAIT on {lean_side} — score {pack.get('score')} ({pack.get('grade')}) · "
+            f"{pack.get('reach')} · {pack.get('flow_label') or '—'}"
+        )
+    else:
+        headline = (
+            f"WAIT — CE score {ce_pack['score']} / PE score {pe_pack['score']} · "
+            f"spot {spot:g} vs strike {strike:g}"
+        )
+
+    tips: list[str] = []
+    if lean_side == "CE" and ce_pack.get("points_needed") is not None:
+        tips.append(
+            f"Underlying needs +{ce_pack['points_needed']:g} pts "
+            f"({ce_pack.get('pct_needed')}%) to tag {strike:g}"
+        )
+    if lean_side == "PE" and pe_pack.get("points_needed") is not None:
+        tips.append(
+            f"Underlying needs −{pe_pack['points_needed']:g} pts "
+            f"({pe_pack.get('pct_needed')}%) to tag {strike:g}"
+        )
+    if day_high:
+        tips.append(f"Day high {day_high:g}" + (f" (−{pts_from_high:g} pts)" if pts_from_high is not None else ""))
+    if day_low:
+        tips.append(f"Day low {day_low:g}" + (f" (+{pts_from_low:g} pts)" if pts_from_low is not None else ""))
+    if not day_high and not day_low:
+        tips.append("Day H/L unavailable from NSE quote — breakout check uses strike level only")
+    if (ce_pack.get("reach") == "lottery") or (pe_pack.get("reach") == "lottery" and pe_pack.get("moneyness") == "OTM"):
+        tips.append("OTM strike is lottery distance — prefer ATM / nearer strike for buyers")
+
+    price_action = {
+        "spot": round(spot, 2) if spot else None,
+        "strike": float(strike),
+        "atm_strike": atm,
+        "points_to_strike": pts_to_strike,
+        "pct_to_strike": pct_to_strike,
+        "reach": reach_overall,
+        "day_high": day_high,
+        "day_low": day_low,
+        "prev_close": prev_close,
+        "day_change_pct": day_chg_pct,
+        "near_day_high": near_high,
+        "near_day_low": near_low,
+        "points_from_high": pts_from_high,
+        "points_from_low": pts_from_low,
+        "session": {k: sess.get(k) for k in ("open", "last", "source") if sess.get(k) is not None},
+    }
+
+    # Trend from session + CE/PE buyer scores
+    trend = "Sideways"
+    trend_detail = "No clear directional edge"
+    chg = float(day_chg_pct) if day_chg_pct is not None else None
+    cs, ps = int(ce_pack.get("score") or 0), int(pe_pack.get("score") or 0)
+    if chg is not None and chg >= 0.6:
+        trend = "Bullish"
+        trend_detail = f"Day +{chg:.2f}%"
+        if near_high:
+            trend_detail += " · near day high (breakout bias)"
+    elif chg is not None and chg <= -0.6:
+        trend = "Bearish"
+        trend_detail = f"Day {chg:.2f}%"
+        if near_low:
+            trend_detail += " · near day low (breakdown bias)"
+    elif near_high and (chg or 0) > 0:
+        trend = "Bullish"
+        trend_detail = "Holding near day high"
+    elif near_low and (chg or 0) < 0:
+        trend = "Bearish"
+        trend_detail = "Pressing near day low"
+    elif cs >= ps + 3 and cs >= 2:
+        trend = "Bullish"
+        trend_detail = f"CE tape stronger (CE {cs} vs PE {ps})"
+    elif ps >= cs + 3 and ps >= 2:
+        trend = "Bearish"
+        trend_detail = f"PE tape stronger (PE {ps} vs CE {cs})"
+    elif chg is not None:
+        trend = "Sideways"
+        trend_detail = f"Day {chg:+.2f}% · range-bound"
+    else:
+        trend = "Sideways"
+        trend_detail = f"CE {cs} / PE {ps} · wait for clearer move"
+
+    # Align call with trend when BOTH and wait-ish: soft nudge only in reasons
+    if lean == "BUY_CE":
+        call_txt = "BUY CE"
+    elif lean == "BUY_PE":
+        call_txt = "BUY PE"
+    elif lean.startswith("AVOID"):
+        call_txt = "WAIT"
+    else:
+        call_txt = "WAIT"
+
+    # Strength
+    if pack and lean.startswith("BUY"):
+        if pack.get("grade") == "strong" or (pack.get("score") or 0) >= 7:
+            strength = "Strong"
+        elif pack.get("grade") == "ok" or (pack.get("score") or 0) >= 3:
+            strength = "Mild"
+        else:
+            strength = "Weak"
+    elif call_txt == "WAIT":
+        strength = "Idle" if max(cs, ps) < 1 else "Cautious"
+    else:
+        strength = "Cautious"
+
+    # Soft override: strong trend + opposing weak lottery wait → still WAIT but note conflict
+    reasons: list[str] = []
+    reasons.append(f"Trend: {trend} — {trend_detail}")
+    pa_bits = []
+    if spot:
+        pa_bits.append(f"Spot {spot:g}")
+    if pts_to_strike is not None:
+        pa_bits.append(
+            f"strike {strike:g} ({pts_to_strike:+g} pts / {pct_to_strike}%)"
+        )
+    if day_high is not None or day_low is not None:
+        pa_bits.append(
+            f"H {day_high if day_high is not None else '—'} / L {day_low if day_low is not None else '—'}"
+        )
+    if chg is not None:
+        pa_bits.append(f"day {chg:+.2f}%")
+    if pa_bits:
+        reasons.append("Price action: " + " · ".join(pa_bits))
+    if pack and pack.get("present"):
+        reasons.append(
+            f"{lean_side} setup score {pack.get('score')} ({pack.get('grade')})"
+            + (" · breakout ready" if pack.get("breakout_ready") else "")
+        )
+        if pack.get("flow_label"):
+            reasons.append(f"OI: {pack.get('flow_label')}")
+        if pack.get("domination_label"):
+            reasons.append(f"Book: {pack.get('domination_label')}")
+        if pack.get("points_needed") is not None:
+            reasons.append(f"Points to strike: {pack.get('points_needed'):g}")
+    else:
+        reasons.append(f"CE score {cs} · PE score {ps} — no clear buy side")
+    if trend == "Bullish" and call_txt == "BUY PE":
+        reasons.append("Caution: bearish call vs bullish trend — size down / wait confirm")
+    if trend == "Bearish" and call_txt == "BUY CE":
+        reasons.append("Caution: bullish call vs bearish trend — size down / wait confirm")
+    if trend == "Bullish" and call_txt == "WAIT" and cs >= 2:
+        reasons.append("Bullish trend but CE setup not strong enough yet")
+    if trend == "Bearish" and call_txt == "WAIT" and ps >= 2:
+        reasons.append("Bearish trend but PE setup not strong enough yet")
+
+    call = {
+        "call": call_txt,
+        "lean": lean,
+        "lean_side": lean_side,
+        "strength": strength,
+        "score": (pack.get("score") if pack else max(cs, ps)),
+        "ce_score": cs,
+        "pe_score": ps,
+        "trend": trend,
+        "trend_detail": trend_detail,
+        "headline": headline,
+        "price_action_summary": " · ".join(pa_bits) if pa_bits else "—",
+        "reasons": reasons,
+    }
+
+    return {
+        "lean": lean,
+        "lean_side": lean_side,
+        "headline": headline,
+        "call": call,
+        "trend": trend,
+        "trend_detail": trend_detail,
+        "price_action": price_action,
+        "CE": ce_pack,
+        "PE": pe_pack,
+        "tips": tips,
+        "buyer_note": (
+            "Scores favour option BUYERS. Bid domination helps entry; "
+            "ask domination = chasing. Writing / long unwinding hurt buyers."
+        ),
+    }
+
+
+def _approx_delta(side: str, moneyness: str) -> float:
+    """Rough delta for premium-risk display (not a pricing model)."""
+    m = (moneyness or "").upper()
+    if m == "ATM":
+        mag = 0.50
+    elif m == "ITM":
+        mag = 0.65
+    else:
+        mag = 0.35
+    return mag if side == "CE" else -mag
+
+
+def build_strike_domination(legs: dict[str, Any]) -> dict[str, Any]:
+    """Summarise near-touch L1 bid/ask domination for CE/PE legs."""
+    def _pack(leg: dict[str, Any] | None) -> dict[str, Any] | None:
+        if not leg:
+            return None
+        dom = leg.get("domination") or {}
+        return {
+            "side": dom.get("side") or "none",
+            "label": dom.get("label") or leg.get("domination_label") or "—",
+            "ratio": dom.get("ratio"),
+            "bid": leg.get("bid"),
+            "ask": leg.get("ask"),
+            "bid_qty": leg.get("bid_qty"),
+            "ask_qty": leg.get("ask_qty"),
+            "near_touch": leg.get("near_touch"),
+            "spread": leg.get("spread"),
+            "spread_pct": leg.get("spread_pct"),
+            "liquidity": leg.get("liquidity"),
+            "order_prefer": leg.get("order_prefer"),
+            "bag": leg.get("bag"),
+            "fag": leg.get("fag"),
+            "order_block": leg.get("order_block"),
+        }
+
+    ce = _pack(legs.get("CE"))
+    pe = _pack(legs.get("PE"))
+    # Buyer book bias: bid-heavy CE / ask-heavy PE lean CE; inverse lean PE
+    score = 0
+    bits: list[str] = []
+    if ce:
+        if ce["side"] == "bid":
+            score += 1
+            bits.append("CE bid-heavy (easier CE buy)")
+        elif ce["side"] == "ask":
+            score -= 1
+            bits.append("CE ask-heavy (chasing CE)")
+        else:
+            bits.append(f"CE {ce['label']}")
+    if pe:
+        if pe["side"] == "bid":
+            score -= 1
+            bits.append("PE bid-heavy (easier PE buy)")
+        elif pe["side"] == "ask":
+            score += 1
+            bits.append("PE ask-heavy (chasing PE / helps CE lean)")
+        else:
+            bits.append(f"PE {pe['label']}")
+
+    if score >= 1:
+        bias, bias_side = "Lean CE book", "CE"
+    elif score <= -1:
+        bias, bias_side = "Lean PE book", "PE"
+    else:
+        bias, bias_side = "Balanced / mixed book", None
+
+    return {
+        "bias": bias,
+        "bias_side": bias_side,
+        "score": score,
+        "CE": ce,
+        "PE": pe,
+        "bits": bits,
+        "note": (
+            "Near-touch L1 only (far/parked quotes skipped). "
+            "Bid dominates = resting size on bid — easier buyer fill. "
+            "Ask dominates = chasing the offer."
+        ),
+    }
+
+
+def build_strike_premium_risk(
+    legs: dict[str, Any],
+    spot: float,
+    strike: float,
+    chain_type: str,
+) -> dict[str, Any]:
+    """
+    Premium snapshot + rough spot-move P&L for the checked strike.
+    Index move = 50 pts; stock move ≈ 1% of spot (min 1).
+    """
+    is_index = chain_type == "Indices"
+    if is_index:
+        spot_move = 50.0
+        move_label = "spot ±50"
+    else:
+        spot_move = max(1.0, round(float(spot) * 0.01, 1)) if spot else 1.0
+        move_label = f"spot ±{spot_move:g} (~1%)"
+
+    out_legs: dict[str, Any] = {}
+    for side in ("CE", "PE"):
+        leg = legs.get(side)
+        if not leg:
+            continue
+        mny = leg.get("moneyness") or "—"
+        delta = _approx_delta(side, str(mny))
+        ltp = leg.get("ltp")
+        ltp_chg = leg.get("ltp_chg")
+        out_legs[side] = {
+            "ltp": ltp,
+            "ltp_chg": ltp_chg,
+            "iv": leg.get("iv"),
+            "moneyness": mny,
+            "approx_delta": delta,
+            "est_pnl_spot_up": round(delta * spot_move, 2),
+            "est_pnl_spot_down": round(delta * -spot_move, 2),
+            "intrinsic": leg.get("intrinsic"),
+            "extrinsic": leg.get("extrinsic"),
+        }
+
+    return {
+        "strike": float(strike),
+        "spot": round(spot, 2) if spot else None,
+        "spot_move": spot_move,
+        "move_label": move_label,
+        "legs": out_legs,
+        "note": (
+            f"Rough Δ from moneyness (ATM≈0.5). {move_label} estimate only — "
+            "real P&L also moves with IV (vega) and time (theta). Prefer BAG fills."
+        ),
+    }
+
+
+def build_listed_strike_band(
+    recs: list[dict[str, Any]],
+    centre: float,
+    half_width: int = INDEX_BAND_RANGE,
+) -> list[dict[str, Any]]:
+    """
+    Build OI rows for centre ± half_width using *listed* strikes (not step math).
+    Matches the Nifty monitor strike-band columns (Δsnap filled by UI cache).
+    """
+    by_k: dict[float, dict[str, Any]] = {}
+    for r in recs:
+        ks = r.get("strikePrice")
+        if ks is None:
+            continue
+        kf = float(ks)
+        ce = r.get("CE") or {}
+        pe = r.get("PE") or {}
+        by_k[kf] = {
+            "strike": kf,
+            "ce_oi": _inum(ce.get("openInterest")),
+            "pe_oi": _inum(pe.get("openInterest")),
+            "ce_chg_day": _inum(ce.get("changeinOpenInterest")),
+            "pe_chg_day": _inum(pe.get("changeinOpenInterest")),
+            "ce_ltp": _fnum(ce.get("lastPrice")),
+            "pe_ltp": _fnum(pe.get("lastPrice")),
+            "ce_chg_snap": None,
+            "pe_chg_snap": None,
+        }
+    if not by_k:
+        return []
+    ordered = sorted(by_k.keys())
+    # nearest listed strike to requested centre
+    centre_k = min(ordered, key=lambda s: abs(s - float(centre)))
+    idx = ordered.index(centre_k)
+    lo = max(0, idx - int(half_width))
+    hi = min(len(ordered), idx + int(half_width) + 1)
+    return [by_k[s] for s in ordered[lo:hi]]
+
+
 def check_option_strike(
     symbol: str | None = None,
     strike: float | int | None = None,
     side: str = "BOTH",
     expiry: str | None = None,
     query: str | None = None,
+    band_range: int | None = None,
 ) -> dict[str, Any]:
     """
     Live NSE L1 check for one equity/index option strike.
     Pass structured fields, or a free-text `query` like "hdfc dec 870".
+    For index symbols, also returns a ±band_range listed-strike OI band.
     """
     parsed_query: dict[str, Any] | None = None
     month_hint: int | None = None
     day_hint: int | None = None
     year_hint: int | None = None
+    band_n = INDEX_BAND_RANGE if band_range is None else int(band_range)
 
     if query and str(query).strip():
         parsed_query = parse_option_query(str(query))
@@ -1540,6 +2398,8 @@ def check_option_strike(
         month_hint = parsed_query.get("expiry_month")
         day_hint = parsed_query.get("expiry_day")
         year_hint = parsed_query.get("expiry_year")
+        if parsed_query.get("band_range") is not None:
+            band_n = int(parsed_query["band_range"])
 
     sym = (symbol or "").strip().upper()
     if not sym:
@@ -1635,6 +2495,28 @@ def check_option_strike(
             }
 
         primary = legs.get("CE") or legs.get("PE")
+        # Session quote for price-action / breakout points (soft-fail)
+        session = fetch_underlying_session(opener, sym, chain_type)
+
+        # Same OI band for index and stock (default ±INDEX_BAND_RANGE)
+        centre = float(k) if k else float(atm or 0)
+        use_band_n = band_n if band_n else INDEX_BAND_RANGE
+        band_rows = build_listed_strike_band(recs, centre, use_band_n)
+
+        setup = assess_strike_setup(
+            symbol=sym,
+            spot=float(spot or 0),
+            strike=float(k),
+            atm=atm,
+            legs=legs,
+            side=side_u,
+            chain_type=chain_type,
+            session=session,
+            band_rows=band_rows,
+        )
+        domination = build_strike_domination(legs)
+        premium = build_strike_premium_risk(legs, float(spot or 0), float(k), chain_type)
+
         out: dict[str, Any] = {
             "ok": True,
             "symbol": sym,
@@ -1647,13 +2529,33 @@ def check_option_strike(
             "chain_timestamp": (data.get("records") or {}).get("timestamp"),
             "fetched_at": datetime.now(IST).strftime("%Y-%m-%d %H:%M:%S IST"),
             "legs": legs,
+            "session": session or None,
+            "setup": setup,
+            "call": setup.get("call"),
+            "domination": domination,
+            "premium": premium,
             "summary": {
                 "ltp": (primary or {}).get("ltp"),
                 "domination_label": (primary or {}).get("domination_label"),
                 "flow_label": (primary or {}).get("flow_label"),
+                "lean": setup.get("lean"),
+                "headline": setup.get("headline"),
+                "book_bias": domination.get("bias"),
+                "call": (setup.get("call") or {}).get("call"),
+                "trend": (setup.get("call") or {}).get("trend"),
             },
             "expiries": list(info.get("expiryDates") or [])[:12],
         }
+        if band_rows:
+            out["band"] = {
+                "symbol": sym,
+                "expiry": use,
+                "spot": round(spot, 2) if spot else None,
+                "atm_strike": atm,
+                "centre_strike": centre,
+                "strike_range": use_band_n,
+                "strikes": band_rows,
+            }
         if parsed_query:
             out["query"] = parsed_query.get("query")
             out["parsed"] = {

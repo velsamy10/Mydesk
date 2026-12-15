@@ -37,22 +37,13 @@
     padding: 8px 14px; border-radius: 6px; cursor: pointer; font-weight: 600;
   }
   .btn:hover { background: #2d3d50; }
-  main { padding: 20px 24px 40px; display: grid; gap: 16px; }
-  .grid { display: grid; gap: 16px; grid-template-columns: repeat(12, 1fr); }
+  .btn:disabled { opacity: 0.55; cursor: wait; }
+  main { padding: 20px 24px 40px; }
   .card {
     background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px;
+    max-width: 1100px;
   }
   .card h2 { margin: 0 0 12px; font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); font-weight: 600; }
-  .span-4 { grid-column: span 4; } .span-6 { grid-column: span 6; } .span-8 { grid-column: span 8; } .span-12 { grid-column: span 12; }
-  @media (max-width: 980px) {
-    .span-4, .span-6, .span-8 { grid-column: span 12; }
-  }
-  .call {
-    font-size: 2.4rem; font-weight: 750; line-height: 1.1; margin: 4px 0 8px;
-  }
-  .call.ce { color: var(--ce); } .call.pe { color: var(--pe); } .call.wait { color: var(--wait); }
-  .kv { display: grid; grid-template-columns: 1fr auto; gap: 8px 12px; font-size: 0.95rem; }
-  .kv span:first-child { color: var(--muted); }
   .pos { color: var(--green); font-weight: 650; }
   .neg { color: var(--red); font-weight: 650; }
   .neu { color: var(--muted); }
@@ -61,46 +52,7 @@
   th { color: var(--muted); font-weight: 600; font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.04em; }
   td:first-child, th:first-child { text-align: left; }
   tr.centre { background: rgba(212, 160, 23, 0.12); }
-  ul.reasons { margin: 0; padding-left: 18px; color: var(--text); }
-  ul.reasons li { margin: 4px 0; color: #c5d0db; }
   .err { background: #3a1c1c; border-color: #7a3030; color: #ffb4b4; padding: 12px 14px; border-radius: 8px; }
-  .badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 0.75rem; font-weight: 650; }
-  .badge.ok { background: rgba(31,170,110,.2); color: var(--green); }
-  .badge.bad { background: rgba(224,74,74,.2); color: var(--red); }
-  .badge.warn { background: rgba(212,160,23,.2); color: var(--amber); }
-  .liq-ok { color: var(--green); font-weight: 650; }
-  .liq-thin { color: var(--amber); font-weight: 650; }
-  .liq-poor { color: var(--red); font-weight: 650; }
-  .liq-unknown { color: var(--muted); }
-  .card-head {
-    display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px;
-  }
-  .card-head h2 { margin: 0; }
-  .why-link {
-    flex: 0 0 auto; border: none; background: none; padding: 0;
-    color: #9ec9ff; font-size: 0.8rem; font-weight: 650; cursor: pointer;
-    text-decoration: underline; text-underline-offset: 2px;
-  }
-  .why-link:hover { color: #c5ddff; }
-  .modal-backdrop {
-    display: none; position: fixed; inset: 0; z-index: 50;
-    background: rgba(6, 10, 14, 0.72); align-items: center; justify-content: center;
-    padding: 20px;
-  }
-  .modal-backdrop.open { display: flex; }
-  .modal {
-    width: min(480px, 100%); background: var(--panel); border: 1px solid var(--line);
-    border-radius: 12px; padding: 18px 18px 14px; box-shadow: 0 16px 40px rgba(0,0,0,.45);
-  }
-  .modal-head {
-    display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px;
-  }
-  .modal-head h3 { margin: 0; font-size: 1rem; font-weight: 700; }
-  .modal-close {
-    border: 1px solid var(--line); background: #243040; color: var(--text);
-    border-radius: 6px; padding: 4px 10px; cursor: pointer; font-weight: 650;
-  }
-  .modal-close:hover { background: #2d3d50; }
   .strike-form {
     display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; margin-bottom: 12px;
   }
@@ -108,12 +60,10 @@
     display: flex; flex-direction: column; gap: 4px;
     font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); font-weight: 650;
   }
-  .strike-form input, .strike-form select {
+  .strike-form input {
     background: #243040; color: var(--text); border: 1px solid var(--line);
-    border-radius: 6px; padding: 8px 10px; min-width: 110px; font-size: 0.92rem;
-  }
-  .strike-form input#scQuery {
-    min-width: min(520px, 70vw); width: min(560px, 72vw); font-size: 0.95rem;
+    border-radius: 6px; padding: 8px 10px; font-size: 0.95rem;
+    min-width: min(520px, 70vw); width: min(560px, 72vw);
   }
   .dom-bid { color: var(--green); font-weight: 650; }
   .dom-ask { color: var(--red); font-weight: 650; }
@@ -125,290 +75,181 @@
   }
   .sc-favour .lean { font-size: 1.1rem; font-weight: 750; margin-bottom: 4px; }
   .sc-favour .plain { color: var(--text); font-weight: 550; margin-bottom: 6px; }
-  .sc-favour .bits { color: var(--muted); font-size: 0.82rem; font-weight: 500; }
   .sc-favour.ce .lean { color: var(--ce); }
   .sc-favour.pe .lean { color: var(--pe); }
   .sc-favour.mixed .lean { color: var(--wait); }
+  .sc-favour.avoid .lean { color: var(--red); }
+  .sc-setup-grid {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 8px 14px; margin: 8px 0 4px; font-size: 0.82rem; font-weight: 500;
+  }
+  .sc-setup-grid .k { color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; font-size: 0.7rem; }
+  .sc-setup-grid .v { color: var(--text); font-weight: 650; }
+  .sc-checks { margin: 8px 0 0; padding: 0; list-style: none; font-size: 0.82rem; font-weight: 500; }
+  .sc-checks li { margin: 3px 0; color: var(--muted); }
+  .sc-checks li.ok { color: var(--green); }
+  .sc-checks li.bad { color: var(--red); }
+  .sc-tips { margin: 8px 0 0; color: var(--muted); font-size: 0.8rem; font-weight: 500; }
+  .sc-section-title {
+    margin: 16px 0 8px; font-size: 0.72rem; text-transform: uppercase;
+    letter-spacing: 0.06em; color: var(--muted); font-weight: 650;
+  }
+  .kv {
+    display: grid; grid-template-columns: 1fr auto; gap: 8px 12px;
+    font-size: 0.9rem; max-width: 720px;
+  }
+  .kv span:first-child { color: var(--muted); }
+  .sc-panels {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+    gap: 14px; margin: 12px 0 4px;
+  }
+  .sc-panel {
+    border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; background: #141c26;
+  }
+  .sc-panel h3 {
+    margin: 0 0 10px; font-size: 0.72rem; text-transform: uppercase;
+    letter-spacing: 0.06em; color: var(--muted); font-weight: 650;
+  }
+  .sc-panel .note { margin: 10px 0 0; color: var(--muted); font-size: 0.78rem; font-weight: 500; }
+  .bias-ce { color: var(--ce); font-weight: 700; }
+  .bias-pe { color: var(--pe); font-weight: 700; }
+  .bias-mix { color: var(--wait); font-weight: 700; }
+  .call-box {
+    display: none; margin: 0 0 14px; padding: 14px 16px; border-radius: 10px;
+    border: 1px solid var(--line); background: #141c26;
+  }
+  .call-box.show { display: block; }
+  .call-box .call {
+    font-size: 2rem; font-weight: 750; line-height: 1.1; margin: 0 0 6px;
+  }
+  .call-box .call.ce { color: var(--ce); }
+  .call-box .call.pe { color: var(--pe); }
+  .call-box .call.wait { color: var(--wait); }
+  .call-box .sub { color: var(--text); font-weight: 550; margin: 0 0 10px; font-size: 0.92rem; }
+  .call-box .kv { margin-top: 4px; }
+  .call-reasons {
+    margin: 10px 0 0; padding-left: 18px; color: #c5d0db; font-size: 0.84rem; font-weight: 500;
+  }
+  .call-reasons li { margin: 3px 0; }
+  .trend-bull { color: var(--ce); font-weight: 700; }
+  .trend-bear { color: var(--pe); font-weight: 700; }
+  .trend-side { color: var(--wait); font-weight: 700; }
 </style>
 </head>
 <body>
 <header>
   <div>
-    <h1>MyDesk <span style="color:var(--muted);font-weight:600">monitor</span></h1>
-    <div class="meta" id="meta">Click Refresh now for live data (manual only)…</div>
+    <h1>MyDesk <span style="color:var(--muted);font-weight:600">strike check</span></h1>
+    <div class="meta" id="meta">Index or stock — one query for OI, book, breakout &amp; buyer setup</div>
   </div>
   <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
     <span class="meta" id="userLabel"></span>
-    <button class="btn" id="refreshBtn" type="button">Refresh now</button>
     <button class="btn" id="logoutBtn" type="button">Log out</button>
   </div>
 </header>
 <main>
   <div id="error" class="err" style="display:none"></div>
-  <div class="grid">
-    <section class="card span-12">
-      <h2>Option strike check</h2>
-      <p style="margin:0 0 10px;color:var(--muted);font-size:0.82rem">
-        One box — e.g. <em>hdfc dec 870</em>, <em>nifty 15th dec 25600</em>, <em>powergrid 265 ce</em>. Optional CE/PE; otherwise both. Local NSE.
-      </p>
-      <div class="strike-form">
-        <label>Query
-          <input id="scQuery" type="text" placeholder="hdfc dec 870" list="scQueryList" autocomplete="off" spellcheck="false"/>
-        </label>
-        <datalist id="scQueryList"></datalist>
-        <button class="btn" id="scCheckBtn" type="button">Check</button>
-      </div>
-      <p id="scMeta" style="margin:0 0 8px;color:var(--muted);font-size:0.82rem"></p>
-      <p id="scFavour" class="sc-favour mixed" style="display:none"></p>
-      <div id="scError" class="err" style="display:none;margin-bottom:10px"></div>
-      <div style="overflow-x:auto">
-        <table>
-          <thead>
-            <tr>
-              <th>Side</th>
-              <th>LTP</th>
-              <th>Δ</th>
-              <th>Bid×qty</th>
-              <th>Ask×qty</th>
-              <th>Dom</th>
-              <th>OI</th>
-              <th>OI Δ</th>
-              <th>Vol</th>
-              <th>IV</th>
-              <th>Mny</th>
-              <th>Flow</th>
-            </tr>
-          </thead>
-          <tbody id="scRows">
-            <tr><td colspan="12" style="text-align:left;color:var(--muted)">Type a query, then Check</td></tr>
-          </tbody>
-        </table>
-      </div>
-    </section>
-    <section class="card span-4">
-      <div class="card-head">
-        <h2>Call suggestion</h2>
-        <button class="why-link" id="whyCallBtn" type="button">why</button>
-      </div>
-      <div class="call wait" id="call">WAIT</div>
-      <div class="kv">
-        <span>Strength</span><span id="strength">—</span>
-        <span>Score</span><span id="score">—</span>
-        <span>Buyers / sellers</span><span id="flow">—</span>
-        <span>Book bias</span><span id="domBias">—</span>
-      </div>
-    </section>
-    <section class="card span-4">
-      <h2>PCR (ATM ± band)</h2>
-      <div class="kv">
-        <span>PCR</span><span id="pcr">—</span>
-        <span>PCR change</span><span id="pcrChg">—</span>
-        <span>Direction</span><span id="pcrDir">—</span>
-        <span>CE Change OI</span><span id="ceChg">—</span>
-        <span>PE Change OI</span><span id="peChg">—</span>
-      </div>
-    </section>
-    <section class="card span-4">
-      <h2>CPR (today)</h2>
-      <p style="margin:0 0 10px;color:var(--muted);font-size:0.82rem" id="cprNote"></p>
-      <div class="kv">
-        <span>Bias</span><span id="cprBias">—</span>
-        <span>Type / hint</span><span id="cprType">—</span>
-        <span>Width % ((TC−BC)/P)</span><span id="cprWidth">—</span>
-        <span>Top / Pivot / Bot</span><span id="cprLevels">—</span>
-        <span>R1 / S1</span><span id="cprRS">—</span>
-        <span>Built from</span><span id="cprDate">—</span>
-        <span>Tomorrow (dev)</span><span id="cprDev">—</span>
-      </div>
-    </section>
-    <section class="card span-12">
-      <h2>Bid / ask domination</h2>
-      <p style="margin:0 0 10px;color:var(--muted);font-size:0.82rem" id="domNote"></p>
-      <div class="kv" style="max-width:920px">
-        <span>Bias</span><span id="domBiasFull">—</span>
-        <span>CE L1 (near)</span><span id="domCe">—</span>
-        <span>PE L1 (near)</span><span id="domPe">—</span>
-        <span>ATM CE / PE</span><span id="domAtm">—</span>
-        <span>Far quotes skipped</span><span id="domSkip">—</span>
-      </div>
-    </section>
-    <section class="card span-12">
-      <h2>Strike band — OI &amp; Change OI</h2>
-      <p style="margin:0 0 10px;color:var(--muted);font-size:0.82rem" id="snapNote"></p>
-      <div style="overflow-x:auto">
-        <table>
-          <thead>
-            <tr>
-              <th>Strike</th>
-              <th>CE OI</th>
-              <th>CE Δday</th>
-              <th>CE Δsnap</th>
-              <th>PE OI</th>
-              <th>PE Δday</th>
-              <th>PE Δsnap</th>
-              <th>PCR</th>
-            </tr>
-          </thead>
-          <tbody id="strikes"></tbody>
-        </table>
-      </div>
-    </section>
-    <section class="card span-6">
-      <h2>Spot / VWAP / 5m–15m S-R</h2>
-      <div class="kv">
-        <span>Spot vs VWAP</span><span id="vwapDelta">—</span>
-        <span>VWAP</span><span id="vwapVal">—</span>
-        <span>5m Res / Sup</span><span id="sr5">—</span>
-        <span>15m Res / Sup</span><span id="sr15">—</span>
-        <span>Break / hold</span><span id="srBreak">—</span>
-      </div>
-    </section>
-    <section class="card span-6">
-      <h2>Implied volatility (ATM)</h2>
-      <div class="kv">
-        <span>ATM IV</span><span id="atmIv">—</span>
-        <span>CE IV / PE IV</span><span id="sideIv">—</span>
-        <span>IV change / vs open</span><span id="ivChg">—</span>
-        <span>Day IV percentile</span><span id="ivPct">—</span>
-        <span>IV warning</span><span id="ivWarn">—</span>
-      </div>
-    </section>
-    <section class="card span-4">
-      <h2>GIFT Nifty</h2>
-      <div class="kv">
-        <span>LTP</span><span id="giftLtp">—</span>
-        <span>Change</span><span id="giftChg">—</span>
-        <span>Open / High / Low</span><span id="giftOhl">—</span>
-        <span>vs Nifty spot</span><span id="giftBasis">—</span>
-        <span>Session</span><span id="giftSess">—</span>
-      </div>
-    </section>
-    <section class="card span-4">
-      <h2>India VIX</h2>
-      <div class="kv">
-        <span>VIX</span><span id="vixVal">—</span>
-        <span>Change</span><span id="vixChg">—</span>
-        <span>Elevated</span><span id="vixElev">—</span>
-      </div>
-    </section>
-    <section class="card span-4">
-      <h2>Premium risk (ATM ≈Δ0.5)</h2>
-      <div class="kv">
-        <span>CE / PE LTP</span><span id="premLtp">—</span>
-        <span>LTP Δsnap</span><span id="premChg">—</span>
-        <span>If spot +50</span><span id="premUp">—</span>
-        <span>If spot −50</span><span id="premDn">—</span>
-      </div>
-    </section>
-    <section class="card span-12">
-      <h2>ATM / ITM liquidity — strike, order block, BAG / FAG</h2>
-      <p style="margin:0 0 12px;color:var(--muted);font-size:0.85rem" id="liqNote"></p>
-      <div style="overflow-x:auto">
-        <table>
-          <thead>
-            <tr>
-              <th>Leg</th>
-              <th>Strike</th>
-              <th>Mny</th>
-              <th>Bid×qty</th>
-              <th>Ask×qty</th>
-              <th>Sprd</th>
-              <th>Liq</th>
-              <th>Dom</th>
-              <th>Order block</th>
-              <th>BAG</th>
-              <th>FAG</th>
-              <th>Prefer</th>
-            </tr>
-          </thead>
-          <tbody id="liqKv"></tbody>
-        </table>
-      </div>
-      <div class="kv" style="margin-top:14px;max-width:720px">
-        <span>ATM CE depth (bid/ask qty)</span><span id="ceDepth">—</span>
-        <span>ATM CE spread</span><span id="ceSpread">—</span>
-        <span>ATM PE depth (bid/ask qty)</span><span id="peDepth">—</span>
-        <span>ATM PE spread</span><span id="peSpread">—</span>
-        <span>Liquidity warning</span><span id="liqWarn">—</span>
-      </div>
-    </section>
-    <section class="card span-12">
-      <h2>Strike band — bid / ask / spread</h2>
-      <div style="overflow-x:auto">
-        <table>
-          <thead>
-            <tr>
-              <th>Strike</th>
-              <th>CE mny</th>
-              <th>CE bid×qty</th>
-              <th>CE ask×qty</th>
-              <th>CE sprd</th>
-              <th>CE block</th>
-              <th>CE BAG</th>
-              <th>CE FAG</th>
-              <th>CE liq</th>
-              <th>CE dom</th>
-              <th>PE mny</th>
-              <th>PE bid×qty</th>
-              <th>PE ask×qty</th>
-              <th>PE sprd</th>
-              <th>PE block</th>
-              <th>PE BAG</th>
-              <th>PE FAG</th>
-              <th>PE liq</th>
-              <th>PE dom</th>
-            </tr>
-          </thead>
-          <tbody id="liqStrikes"></tbody>
-        </table>
-      </div>
-    </section>
-  </div>
-</main>
-<div class="modal-backdrop" id="whyModal" role="dialog" aria-modal="true" aria-labelledby="whyModalTitle">
-  <div class="modal">
-    <div class="modal-head">
-      <h3 id="whyModalTitle">Why this call</h3>
-      <button class="modal-close" id="whyModalClose" type="button">Close</button>
+  <section class="card">
+    <h2>Option strike check</h2>
+    <p style="margin:0 0 10px;color:var(--muted);font-size:0.82rem">
+      Same flow for Nifty, Bank Nifty, Sensex, and any stock —
+      e.g. <em>nifty 25900</em>, <em>banknifty dec 52000</em>, <em>hdfc dec 870</em>, <em>swiggy dec 240 ce</em>.
+      Scores price action, breakout points, OI flow, and bid/ask domination. OI band ±5 around the strike.
+    </p>
+    <div class="strike-form">
+      <label>Query
+        <input id="scQuery" type="text" placeholder="nifty 25900  or  swiggy dec 240" list="scQueryList" autocomplete="off" spellcheck="false"/>
+      </label>
+      <datalist id="scQueryList"></datalist>
+      <button class="btn" id="scCheckBtn" type="button">Check</button>
     </div>
-    <ul class="reasons" id="reasonsPopup"><li>Waiting for data…</li></ul>
-  </div>
-</div>
+    <p id="scMeta" style="margin:0 0 8px;color:var(--muted);font-size:0.82rem"></p>
+    <div id="scCallBox" class="call-box">
+      <div class="call wait" id="scCall">WAIT</div>
+      <p class="sub" id="scCallHeadline">Run Check for a call on this strike</p>
+      <div class="kv">
+        <span>Trend</span><span id="scCallTrend">—</span>
+        <span>Strength</span><span id="scCallStrength">—</span>
+        <span>Score</span><span id="scCallScore">—</span>
+        <span>Price action</span><span id="scCallPA">—</span>
+      </div>
+      <ul class="call-reasons" id="scCallReasons"></ul>
+    </div>
+    <p id="scFavour" class="sc-favour mixed" style="display:none"></p>
+    <div id="scError" class="err" style="display:none;margin-bottom:10px"></div>
+
+    <div class="sc-section-title">OI band (±5)</div>
+    <p id="scOiNote" style="margin:0 0 8px;color:var(--muted);font-size:0.82rem"></p>
+    <div style="overflow-x:auto;margin-bottom:12px">
+      <table>
+        <thead>
+          <tr>
+            <th>Strike</th>
+            <th>CE OI</th>
+            <th>CE Δday</th>
+            <th>CE Δsnap</th>
+            <th>PE OI</th>
+            <th>PE Δday</th>
+            <th>PE Δsnap</th>
+            <th>PCR</th>
+          </tr>
+        </thead>
+        <tbody id="scOiRows">
+          <tr><td colspan="8" style="text-align:left;color:var(--muted)">OI band appears after Check</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="sc-section-title">Leg quotes — L1 &amp; flow</div>
+    <div style="overflow-x:auto">
+      <table>
+        <thead>
+          <tr>
+            <th>Side</th>
+            <th>LTP</th>
+            <th>Δ</th>
+            <th>Bid×qty</th>
+            <th>Ask×qty</th>
+            <th>Dom</th>
+            <th>Vol</th>
+            <th>IV</th>
+            <th>Mny</th>
+            <th>Flow</th>
+          </tr>
+        </thead>
+        <tbody id="scRows">
+          <tr><td colspan="10" style="text-align:left;color:var(--muted)">Type a query, then Check</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="sc-panels" id="scExtraPanels" style="display:none">
+      <div class="sc-panel">
+        <h3>Bid / ask domination</h3>
+        <div class="kv" id="scDomKv">
+          <span>Bias</span><span id="scDomBias">—</span>
+          <span>CE L1</span><span id="scDomCe">—</span>
+          <span>PE L1</span><span id="scDomPe">—</span>
+          <span>Order tip</span><span id="scDomOrder">—</span>
+        </div>
+        <p class="note" id="scDomNote"></p>
+      </div>
+      <div class="sc-panel">
+        <h3>Premium risk</h3>
+        <div class="kv" id="scPremKv">
+          <span>Move</span><span id="scPremMove">—</span>
+          <span>CE LTP / Δ</span><span id="scPremCe">—</span>
+          <span>PE LTP / Δ</span><span id="scPremPe">—</span>
+          <span>If spot up</span><span id="scPremUp">—</span>
+          <span>If spot down</span><span id="scPremDn">—</span>
+        </div>
+        <p class="note" id="scPremNote"></p>
+      </div>
+    </div>
+  </section>
+</main>
 <script>
 const $ = (id) => document.getElementById(id);
-const PREV_CHAIN_KEY = 'mydesk_prev_chain';
-function loadPrevSnapshot() {
-  try {
-    const raw = localStorage.getItem(PREV_CHAIN_KEY);
-    if (!raw) return null;
-    const obj = JSON.parse(raw);
-    return (obj && Array.isArray(obj.strikes) && obj.strikes.length) ? obj : null;
-  } catch (e) {
-    return null;
-  }
-}
-function savePrevSnapshot(payload) {
-  if (!payload || !Array.isArray(payload.strikes) || !payload.strikes.length) return;
-  if (payload.status && payload.status !== 'ok' && payload.status !== 'partial') return;
-  const slim = {
-    status: payload.status || 'ok',
-    fetched_at: payload.fetched_at || null,
-    chain_timestamp: payload.chain_timestamp || null,
-    spot: payload.spot,
-    aggregates: { pcr: (payload.aggregates || {}).pcr },
-    iv: payload.iv || null,
-    strikes: payload.strikes.map((r) => ({
-      strike: r.strike,
-      ce_oi: r.ce_oi,
-      pe_oi: r.pe_oi,
-      ce_ltp: r.ce_ltp,
-      pe_ltp: r.pe_ltp,
-      ce_iv: r.ce_iv,
-      pe_iv: r.pe_iv,
-    })),
-  };
-  try { localStorage.setItem(PREV_CHAIN_KEY, JSON.stringify(slim)); } catch (e) { /* ignore quota */ }
-}
 function chgClass(v) {
   if (v === null || v === undefined || Number.isNaN(Number(v))) return 'neu';
   const n = Number(v);
@@ -426,452 +267,53 @@ function fmtNum(v) {
   if (v === null || v === undefined) return '—';
   return Number(v).toLocaleString('en-IN');
 }
-function fmtPct(v) {
-  if (v === null || v === undefined) return '—';
-  const n = Number(v);
-  return (n > 0 ? '+' : '') + n.toFixed(3);
-}
-function fmtPx(v) {
-  if (v === null || v === undefined) return '—';
-  return Number(v).toFixed(2);
-}
-function liqClass(g) {
-  if (g === 'ok') return 'liq-ok';
-  if (g === 'thin') return 'liq-thin';
-  if (g === 'poor') return 'liq-poor';
-  return 'liq-unknown';
-}
-function fmtDepth(bid, bq, ask, aq) {
-  return `${fmtPx(bid)}×${fmtNum(bq)} / ${fmtPx(ask)}×${fmtNum(aq)}`;
-}
-function fmtSpread(spr, pct, grade) {
-  if (spr === null || spr === undefined) return '—';
-  const g = grade || '';
-  return `<span class="${liqClass(g)}">${fmtPx(spr)} (${pct != null ? Number(pct).toFixed(2) + '%' : '—'}) ${g}</span>`;
+function scIstDayKey() {
+  try {
+    return new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit',
+    }).format(new Date());
+  } catch (e) {
+    return new Date().toISOString().slice(0, 10);
+  }
 }
 async function ensureAuth() {
   const r = await fetch('/api/me', { credentials: 'same-origin' });
-  if (r.status === 401) {
-    location.href = '/login.html';
-    return null;
-  }
+  if (r.status === 401) { location.href = '/login.html'; return null; }
   const d = await r.json();
-  if (!d.ok) {
-    location.href = '/login.html';
-    return null;
-  }
+  if (!d.ok) { location.href = '/login.html'; return null; }
   $('userLabel').textContent = d.auth_enabled === false ? '' : (d.username || '');
-  if (d.auth_enabled === false) {
-    $('logoutBtn').style.display = 'none';
+  if (d.auth_enabled === false) $('logoutBtn').style.display = 'none';
+  if (d.app_version) {
+    $('meta').textContent =
+      `v${d.app_version} · Index or stock — one query for OI, book, breakout & buyer setup`;
   }
   return d;
 }
-async function load() {
-  try {
-    let d = window.__applyState || null;
-    window.__applyState = null;
-    if (!d) {
-      const r = await fetch('/api/state', { credentials: 'same-origin' });
-      if (r.status === 401) { location.href = '/login.html'; return; }
-      d = await r.json();
-    }
-    if (d.error) {
-      $('error').style.display = 'block';
-      $('error').textContent = d.error;
-    } else {
-      $('error').style.display = 'none';
-    }
-    const p = d.payload || {};
-    const agg = p.aggregates || {};
-    const sig = d.signal || {};
-    const cpr = d.cpr || {};
-    const call = sig.call || 'WAIT';
-    $('call').textContent = call;
-    $('call').className = 'call ' + (call === 'BUY CE' ? 'ce' : call === 'BUY PE' ? 'pe' : 'wait');
-    $('strength').textContent = sig.strength || '—';
-    $('score').textContent = sig.score ?? '—';
-    $('flow').textContent = sig.buyers_sellers || '—';
-
-    const pcr = agg.pcr ?? sig.pcr;
-    $('pcr').textContent = pcr != null ? Number(pcr).toFixed(3) : '—';
-    const pcrChg = agg.pcr_chg ?? sig.pcr_chg;
-    $('pcrChg').textContent = pcrChg != null ? fmtPct(pcrChg) : 'n/a';
-    $('pcrChg').className = chgClass(pcrChg);
-    $('pcrDir').textContent = agg.pcr_direction || sig.pcr_direction || '—';
-
-    const ceChg = sig.ce_chg ?? agg.ce_chg_oi ?? agg.ce_chg_day_total;
-    const peChg = sig.pe_chg ?? agg.pe_chg_oi ?? agg.pe_chg_day_total;
-    $('ceChg').textContent = fmtChg(ceChg);
-    $('ceChg').className = chgClass(ceChg);
-    $('peChg').textContent = fmtChg(peChg);
-    $('peChg').className = chgClass(peChg);
-
-    if (cpr.error) {
-      $('cprBias').textContent = 'CPR unavailable';
-      $('cprType').textContent = cpr.error;
-      $('cprWidth').textContent = '—';
-      $('cprLevels').textContent = '—';
-      $('cprRS').textContent = '—';
-      $('cprDate').textContent = '—';
-      $('cprDev').textContent = '—';
-      $('cprNote').textContent = '';
-    } else {
-      $('cprBias').textContent = cpr.bias || '—';
-      $('cprType').textContent = (cpr.type || '—') + (cpr.hint ? ` — ${cpr.hint}` : '');
-      $('cprWidth').textContent = cpr.width_pct != null ? `${Number(cpr.width_pct).toFixed(3)}%` : '—';
-      $('cprLevels').textContent = `${cpr.cpr_top} / ${cpr.pivot} / ${cpr.cpr_bot}`;
-      $('cprRS').textContent = `${cpr.r1} / ${cpr.s1}`;
-      $('cprDate').textContent = cpr.built_from || (cpr.prev_date ? ('Prev day ' + cpr.prev_date) : '—');
-      const dev = cpr.developing || {};
-      $('cprDev').textContent = (dev.cpr_top != null)
-        ? `${dev.cpr_top} / ${dev.pivot} / ${dev.cpr_bot}` + (dev.type ? ` (${dev.type}` + (dev.hint ? ` · ${dev.hint}` : '') + ')' : '')
-        : '—';
-      $('cprNote').textContent = 'Width=((TC−BC)/Pivot)×100. ≤0.05 Ultra Narrow·trending · ≤0.10 Narrow·trending+volatile · ≤0.50 Medium·wait breakout · >0.50 Wide·no trade.';
-    }
-
-    const vwap = d.vwap_ctx || sig.vwap_ctx || {};
-    if (vwap.error) {
-      $('vwapDelta').textContent = 'VWAP unavailable';
-      $('vwapDelta').className = 'neu';
-      $('vwapVal').textContent = vwap.error;
-      $('sr5').textContent = '—';
-      $('sr15').textContent = '—';
-      $('srBreak').textContent = '—';
-    } else {
-      const vs = vwap.spot_vs_vwap;
-      $('vwapDelta').textContent = vs != null ? ((vs > 0 ? '+' : '') + Number(vs).toFixed(2) + (vwap.above_vwap ? ' (above)' : vwap.below_vwap ? ' (below)' : '')) : '—';
-      $('vwapDelta').className = vs > 0 ? 'pos' : vs < 0 ? 'neg' : 'neu';
-      $('vwapVal').textContent = vwap.vwap != null ? Number(vwap.vwap).toFixed(2) : '—';
-      $('sr5').textContent = `${vwap.res_5m ?? '—'} / ${vwap.sup_5m ?? '—'}`;
-      $('sr15').textContent = `${vwap.res_15m ?? '—'} / ${vwap.sup_15m ?? '—'}`;
-      const br = [];
-      if (vwap.broke_res_5m) br.push('Broke 5m res');
-      if (vwap.broke_res_15m) br.push('Broke 15m res');
-      if (vwap.broke_sup_5m) br.push('Broke 5m sup');
-      if (vwap.broke_sup_15m) br.push('Broke 15m sup');
-      if (vwap.holds_above_res_5m && !vwap.broke_res_5m) br.push('Holds > 5m res');
-      if (vwap.holds_below_sup_5m && !vwap.broke_sup_5m) br.push('Holds < 5m sup');
-      $('srBreak').textContent = br.length ? br.join(' · ') : 'None';
-      $('srBreak').className = (vwap.broke_res_5m || vwap.broke_res_15m) ? 'pos' : (vwap.broke_sup_5m || vwap.broke_sup_15m) ? 'neg' : 'neu';
-    }
-
-    const iv = (p.iv) || (agg.iv) || sig.iv || {};
-    const ivBase = iv.baseline || {};
-    $('atmIv').textContent = iv.atm_iv != null ? Number(iv.atm_iv).toFixed(2) + '%' : '—';
-    $('atmIv').className = iv.iv_rich ? 'liq-poor' : 'neu';
-    $('sideIv').textContent = `${iv.ce_iv != null ? Number(iv.ce_iv).toFixed(2) + '%' : '—'} / ${iv.pe_iv != null ? Number(iv.pe_iv).toFixed(2) + '%' : '—'}`;
-    const ivChg = iv.atm_iv_chg;
-    const vsOpen = ivBase.vs_open;
-    $('ivChg').textContent = [
-      ivChg != null ? ('snap ' + (ivChg > 0 ? '+' : '') + Number(ivChg).toFixed(2)) : null,
-      vsOpen != null ? ('open ' + (vsOpen > 0 ? '+' : '') + Number(vsOpen).toFixed(2)) : null
-    ].filter(Boolean).join(' · ') || 'n/a';
-    $('ivChg').className = chgClass(ivChg != null ? ivChg : vsOpen);
-    $('ivPct').textContent = ivBase.day_percentile != null ? Number(ivBase.day_percentile).toFixed(0) + '% of today' : '—';
-    const ivWarn = sig.iv_warning || (iv.iv_rich ? 'IV rich — costly premium' : null);
-    $('ivWarn').textContent = ivWarn || 'None';
-    $('ivWarn').className = ivWarn ? 'liq-poor' : 'neu';
-
-    const gift = d.gift_nifty || {};
-    if (gift.error) {
-      $('giftLtp').textContent = 'unavailable';
-      $('giftChg').textContent = gift.error;
-      $('giftOhl').textContent = '—';
-      $('giftBasis').textContent = '—';
-      $('giftSess').textContent = '—';
-    } else {
-      $('giftLtp').textContent = gift.ltp != null ? Number(gift.ltp).toFixed(2) : '—';
-      $('giftChg').textContent = gift.change != null
-        ? ((gift.change > 0 ? '+' : '') + Number(gift.change).toFixed(2) + (gift.change_pct != null ? ` (${Number(gift.change_pct).toFixed(2)}%)` : ''))
-        : '—';
-      $('giftChg').className = chgClass(gift.change);
-      $('giftOhl').textContent = `${gift.open ?? '—'} / ${gift.high ?? '—'} / ${gift.low ?? '—'}`;
-      if (gift.basis != null) {
-        $('giftBasis').textContent = (gift.basis > 0 ? '+' : '') + Number(gift.basis).toFixed(2)
-          + (gift.basis_pct != null ? ` (${Number(gift.basis_pct).toFixed(3)}%)` : '');
-        $('giftBasis').className = chgClass(gift.basis);
-      } else {
-        $('giftBasis').textContent = '—';
-        $('giftBasis').className = 'neu';
-      }
-      $('giftSess').textContent = gift.session_note || (gift.updated ? ('upd ' + gift.updated) : '—');
-      $('giftSess').className = gift.session_active ? 'pos' : 'liq-thin';
-    }
-
-    const vix = d.vix || sig.vix || {};
-    if (vix.error) {
-      $('vixVal').textContent = 'unavailable';
-      $('vixChg').textContent = vix.error;
-      $('vixElev').textContent = '—';
-    } else {
-      $('vixVal').textContent = vix.vix != null ? Number(vix.vix).toFixed(2) : '—';
-      $('vixVal').className = vix.elevated ? 'liq-poor' : 'neu';
-      $('vixChg').textContent = vix.vix_chg != null ? ((vix.vix_chg > 0 ? '+' : '') + Number(vix.vix_chg).toFixed(2) + (vix.vix_chg_pct != null ? ` (${vix.vix_chg_pct}%)` : '')) : '—';
-      $('vixChg').className = chgClass(vix.vix_chg);
-      $('vixElev').textContent = vix.elevated ? 'Yes — caution' : 'No';
-      $('vixElev').className = vix.elevated ? 'liq-poor' : 'pos';
-    }
-
-    const prem = d.premium || sig.premium || {};
-    if (prem.error) {
-      $('premLtp').textContent = '—';
-      $('premChg').textContent = prem.error;
-      $('premUp').textContent = '—';
-      $('premDn').textContent = '—';
-    } else {
-      $('premLtp').textContent = `${prem.ce_ltp ?? '—'} / ${prem.pe_ltp ?? '—'}`;
-      $('premChg').innerHTML = `<span class="${chgClass(prem.ce_ltp_chg_snap)}">${fmtChg(prem.ce_ltp_chg_snap)}</span> / <span class="${chgClass(prem.pe_ltp_chg_snap)}">${fmtChg(prem.pe_ltp_chg_snap)}</span>`;
-      $('premUp').textContent = `CE ~${prem.est_ce_pnl_spot_up_50} · PE ~${prem.est_pe_pnl_spot_up_50}`;
-      $('premDn').textContent = `CE ~${prem.est_ce_pnl_spot_down_50} · PE ~${prem.est_pe_pnl_spot_down_50}`;
-    }
-
-    const reasons = sig.reasons || [];
-    $('reasonsPopup').innerHTML = reasons.length
-      ? reasons.map(x => `<li>${x}</li>`).join('')
-      : '<li>No reasons yet</li>';
-
-    const centre = p.centre_strike ?? p.atm_strike;
-    const rows = p.strikes || [];
-    $('strikes').innerHTML = rows.map(r => {
-      const k = r.strike;
-      const isC = centre != null && Math.abs(Number(k) - Number(centre)) < 0.1;
-      const pcrS = (r.ce_oi > 0 && r.pe_oi != null) ? (r.pe_oi / r.ce_oi).toFixed(2) : 'n/a';
-      return `<tr class="${isC ? 'centre' : ''}">
-        <td>${isC ? '★ ' : ''}${k}</td>
-        <td>${fmtNum(r.ce_oi)}</td>
-        <td class="${chgClass(r.ce_chg_day)}">${fmtChg(r.ce_chg_day)}</td>
-        <td class="${chgClass(r.ce_chg_snap)}">${fmtChg(r.ce_chg_snap)}</td>
-        <td>${fmtNum(r.pe_oi)}</td>
-        <td class="${chgClass(r.pe_chg_day)}">${fmtChg(r.pe_chg_day)}</td>
-        <td class="${chgClass(r.pe_chg_snap)}">${fmtChg(r.pe_chg_snap)}</td>
-        <td>${pcrS}</td>
-      </tr>`;
-    }).join('') || '<tr><td colspan="8">No strike data</td></tr>';
-    const hasSnap = rows.some((r) => r.ce_chg_snap != null || r.pe_chg_snap != null);
-    const prevMeta = p.previous_snapshot || {};
-    if (!rows.length) {
-      $('snapNote').textContent = '';
-    } else if (!hasSnap) {
-      $('snapNote').textContent = 'CE/PE Δsnap needs a prior refresh — click Refresh now again (Δday is NSE session change).';
-    } else {
-      $('snapNote').textContent = prevMeta.available
-        ? `Δsnap vs prior chain ${prevMeta.chain_timestamp || prevMeta.fetched_at || ''}`.trim()
-        : 'Δsnap vs browser-cached prior refresh';
-    }
-    savePrevSnapshot(p);
-
-    const liq = p.liquidity || (agg.liquidity) || sig.liquidity || {};
-    const atmCe = liq.atm_ce || {};
-    const atmPe = liq.atm_pe || {};
-    let itmCeList = Array.isArray(liq.itm_ce) ? liq.itm_ce.filter(Boolean) : [];
-    let itmPeList = Array.isArray(liq.itm_pe) ? liq.itm_pe.filter(Boolean) : [];
-    if (!itmCeList.length) itmCeList = [liq.nearest_itm_ce, liq.second_itm_ce].filter(Boolean);
-    if (!itmPeList.length) itmPeList = [liq.nearest_itm_pe, liq.second_itm_pe].filter(Boolean);
-    $('ceDepth').textContent = `${fmtNum(atmCe.bid_qty)} / ${fmtNum(atmCe.ask_qty)}`;
-    $('peDepth').textContent = `${fmtNum(atmPe.bid_qty)} / ${fmtNum(atmPe.ask_qty)}`;
-    $('ceSpread').innerHTML = fmtSpread(atmCe.spread, atmCe.spread_pct, atmCe.liquidity);
-    $('peSpread').innerHTML = fmtSpread(atmPe.spread, atmPe.spread_pct, atmPe.liquidity);
-    const warn = sig.liquidity_warning;
-    $('liqWarn').textContent = warn || 'None';
-    $('liqWarn').className = warn ? 'liq-poor' : 'neu';
-
-    const dom = p.domination || agg.domination || sig.domination || liq.domination || {};
-    const ceDom = dom.ce || {};
-    const peDom = dom.pe || {};
-    const atmCeDom = dom.atm_ce || atmCe.domination || {};
-    const atmPeDom = dom.atm_pe || atmPe.domination || {};
-    function domClass(side) {
-      if (side === 'bid') return 'pos';
-      if (side === 'ask') return 'neg';
-      return 'neu';
-    }
-    function fmtDom(d) {
-      if (!d || !d.label || d.side === 'none') return '—';
-      const ratio = d.ratio != null ? ` ×${d.ratio}` : '';
-      return `${d.label}${ratio} (${fmtNum(d.bid_qty)}/${fmtNum(d.ask_qty)})`;
-    }
-    const biasTxt = dom.bias_label || dom.bias || '—';
-    $('domBias').textContent = biasTxt;
-    $('domBias').className = domClass(
-      (dom.bias || '').includes('bull') ? 'bid' : (dom.bias || '').includes('bear') ? 'ask' : ''
-    );
-    $('domBiasFull').textContent = biasTxt;
-    $('domBiasFull').className = $('domBias').className;
-    $('domCe').textContent = fmtDom(ceDom);
-    $('domCe').className = domClass(ceDom.side);
-    $('domPe').textContent = fmtDom(peDom);
-    $('domPe').className = domClass(peDom.side);
-    $('domAtm').textContent = `CE ${fmtDom(atmCeDom)} · PE ${fmtDom(atmPeDom)}`;
-    $('domSkip').textContent =
-      `CE ${fmtNum(ceDom.strikes_skipped_far)} / PE ${fmtNum(peDom.strikes_skipped_far)} ` +
-      `(used CE ${fmtNum(ceDom.strikes_used)} PE ${fmtNum(peDom.strikes_used)})`;
-    $('domNote').textContent = dom.note ||
-      'Near-touch L1 only — far bid/ask vs mid/LTP and wide spreads excluded (not total book).';
-
-    function preferClass(pref) {
-      if (pref === 'BAG') return 'liq-ok';
-      if (pref === 'FAG') return 'liq-thin';
-      if (pref === 'SKIP') return 'liq-poor';
-      return 'neu';
-    }
-    function liqOrderRow(label, q) {
-      if (!q || q.strike == null) return '';
-      const prefer = q.order_prefer || '—';
-      const d = q.domination || {};
-      const near = q.near_touch === false ? 'far' : (d.label || '—');
-      const titleBits = [q.order_note, q.near_touch_note].filter(Boolean).join(' · ');
-      const title = titleBits ? ` title="${String(titleBits).replace(/"/g, '&quot;')}"` : '';
-      return `<tr${title}>
-        <td>${label}</td>
-        <td><strong>${Number(q.strike)}</strong></td>
-        <td>${q.moneyness || '—'}</td>
-        <td>${fmtPx(q.bid)}×${fmtNum(q.bid_qty)}</td>
-        <td>${fmtPx(q.ask)}×${fmtNum(q.ask_qty)}</td>
-        <td>${fmtPx(q.spread)}${q.spread_pct != null ? ' (' + Number(q.spread_pct).toFixed(2) + '%)' : ''}</td>
-        <td class="${liqClass(q.liquidity)}">${q.liquidity || '—'}</td>
-        <td class="${domClass(d.side)}">${near}</td>
-        <td>${q.order_block || (fmtPx(q.bid) + ' – ' + fmtPx(q.ask))}</td>
-        <td class="liq-ok">${q.bag != null ? fmtPx(q.bag) : '—'}</td>
-        <td class="liq-thin">${q.fag != null ? fmtPx(q.fag) : '—'}</td>
-        <td class="${preferClass(prefer)}">${prefer}</td>
-      </tr>`;
-    }
-    const liqBody = [];
-    liqBody.push(liqOrderRow('ATM CE', atmCe));
-    liqBody.push(liqOrderRow('ATM PE', atmPe));
-    itmCeList.forEach((q, i) => liqBody.push(liqOrderRow(`ITM CE #${i + 1}`, q)));
-    itmPeList.forEach((q, i) => liqBody.push(liqOrderRow(`ITM PE #${i + 1}`, q)));
-    $('liqKv').innerHTML = liqBody.join('') || '<tr><td colspan="12">No liquidity data</td></tr>';
-    $('liqNote').textContent = liq.note || 'Order block = bid–ask zone. BAG = Buy At Gap (limit near mid). FAG = Fill At Ask. Prefer BAG; FAG only if urgent.';
-
-    function strikeDom(r, prefix) {
-      const d = r[prefix + '_domination'] || {};
-      if (r[prefix + '_near_touch'] === false) return 'far';
-      return d.label || '—';
-    }
-    $('liqStrikes').innerHTML = rows.map(r => {
-      const k = r.strike;
-      const isC = centre != null && Math.abs(Number(k) - Number(centre)) < 0.1;
-      const ceD = r.ce_domination || {};
-      const peD = r.pe_domination || {};
-      return `<tr class="${isC ? 'centre' : ''}">
-        <td>${isC ? '★ ' : ''}${k}</td>
-        <td>${r.ce_moneyness || '—'}</td>
-        <td>${fmtPx(r.ce_bid)}×${fmtNum(r.ce_bid_qty)}</td>
-        <td>${fmtPx(r.ce_ask)}×${fmtNum(r.ce_ask_qty)}</td>
-        <td>${fmtPx(r.ce_spread)}</td>
-        <td>${r.ce_order_block || '—'}</td>
-        <td class="liq-ok">${r.ce_bag != null ? fmtPx(r.ce_bag) : '—'}</td>
-        <td class="liq-thin">${r.ce_fag != null ? fmtPx(r.ce_fag) : '—'}</td>
-        <td class="${liqClass(r.ce_liquidity)}">${r.ce_liquidity || '—'}</td>
-        <td class="${domClass(ceD.side)}">${strikeDom(r, 'ce')}</td>
-        <td>${r.pe_moneyness || '—'}</td>
-        <td>${fmtPx(r.pe_bid)}×${fmtNum(r.pe_bid_qty)}</td>
-        <td>${fmtPx(r.pe_ask)}×${fmtNum(r.pe_ask_qty)}</td>
-        <td>${fmtPx(r.pe_spread)}</td>
-        <td>${r.pe_order_block || '—'}</td>
-        <td class="liq-ok">${r.pe_bag != null ? fmtPx(r.pe_bag) : '—'}</td>
-        <td class="liq-thin">${r.pe_fag != null ? fmtPx(r.pe_fag) : '—'}</td>
-        <td class="${liqClass(r.pe_liquidity)}">${r.pe_liquidity || '—'}</td>
-        <td class="${domClass(peD.side)}">${strikeDom(r, 'pe')}</td>
-      </tr>`;
-    }).join('') || '<tr><td colspan="19">No strike data</td></tr>';
-
-    const fresh = p.freshness || '—';
-    const usable = p.usable_for_signals ? '<span class="badge ok">usable</span>' : '<span class="badge bad">not usable</span>';
-    const freshBadge = fresh === 'fresh' ? '<span class="badge ok">fresh</span>' : `<span class="badge warn">${fresh}</span>`;
-    const atmLiq = atmCe.liquidity || atmPe.liquidity;
-    const liqBadge = atmLiq === 'ok' ? '<span class="badge ok">ATM liq ok</span>'
-      : atmLiq === 'thin' ? '<span class="badge warn">ATM thin</span>'
-      : atmLiq === 'poor' ? '<span class="badge bad">ATM poor liq</span>' : '';
-    const sessBadge = (d.session || {}).entry_ok ? '<span class="badge ok">entries OK</span>'
-      : (d.session || {}).market_open ? '<span class="badge warn">live / no new entries</span>'
-      : '<span class="badge bad">after hours</span>';
-    $('meta').innerHTML = `v1 · Updated ${d.updated_at || '—'} · Spot ${p.spot ?? '—'} · ATM ${p.atm_strike ?? '—'} · Expiry ${p.expiry || '—'} · NSE ${p.chain_timestamp || '—'} · ${freshBadge} ${usable} ${liqBadge} ${sessBadge}`;
-  } catch (e) {
-    $('error').style.display = 'block';
-    $('error').textContent = String(e);
-  }
-}
-async function refreshNow() {
-  $('refreshBtn').disabled = true;
-  $('meta').textContent = 'Fetching NSE / CPR / VWAP…';
-  $('error').style.display = 'none';
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), 90000);
-  try {
-    const prev = loadPrevSnapshot();
-    const r = await fetch('/api/refresh', {
-      method: 'POST',
-      credentials: 'same-origin',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(prev ? { prev_snapshot: prev } : {}),
-      signal: ctrl.signal,
-    });
-    if (r.status === 401) { location.href = '/login.html'; return; }
-    const d = await r.json();
-    if (d && d.error) {
-      $('error').style.display = 'block';
-      $('error').textContent = d.error;
-    }
-    if (d && (d.signal || d.payload !== undefined)) {
-      window.__applyState = d;
-    }
-    await load();
-  } catch (e) {
-    $('error').style.display = 'block';
-    const msg = (e && e.name === 'AbortError')
-      ? 'Refresh timed out (90s) — NSE/Yahoo slow or blocked. Try again.'
-      : String(e);
-    $('error').textContent = msg;
-    $('meta').textContent = 'Refresh failed — click Refresh now to retry';
-  } finally {
-    clearTimeout(timer);
-    $('refreshBtn').disabled = false;
-  }
-}
-$('refreshBtn').onclick = () => { refreshNow(); };
 $('logoutBtn').onclick = async () => {
   await fetch('/api/logout', { method: 'POST', credentials: 'same-origin' });
   location.href = '/login.html';
 };
 
 const SC_HISTORY_KEY = 'mydesk_strike_query_day_v1';
-const SC_HISTORY_MAX = 40;
-
-function scIstDayKey() {
-  try {
-    return new Intl.DateTimeFormat('en-CA', {
-      timeZone: 'Asia/Kolkata',
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-    }).format(new Date()); // YYYY-MM-DD
-  } catch (e) {
-    return new Date().toISOString().slice(0, 10);
-  }
-}
 function loadStrikeQueryHistory() {
   try {
     const raw = localStorage.getItem(SC_HISTORY_KEY);
     if (!raw) return [];
     const obj = JSON.parse(raw);
     if (!obj || obj.day !== scIstDayKey() || !Array.isArray(obj.items)) return [];
-    return obj.items.map((x) => String(x || '').trim()).filter(Boolean);
-  } catch (e) {
-    return [];
-  }
+    return obj.items;
+  } catch (e) { return []; }
 }
 function saveStrikeQueryHistory(items) {
   try {
     localStorage.setItem(SC_HISTORY_KEY, JSON.stringify({
       day: scIstDayKey(),
-      items: items.slice(0, SC_HISTORY_MAX),
+      items: (items || []).slice(0, 40),
     }));
-  } catch (e) { /* ignore quota */ }
+  } catch (e) { /* ignore */ }
 }
-function rememberStrikeQuery(query) {
-  const q = String(query || '').trim();
+function rememberStrikeQuery(q) {
+  q = (q || '').trim();
   if (!q) return;
   const key = q.toLowerCase();
   const prev = loadStrikeQueryHistory().filter((x) => x.toLowerCase() !== key);
@@ -882,8 +324,8 @@ function rememberStrikeQuery(query) {
 function renderStrikeQueryDatalist() {
   const list = $('scQueryList');
   if (!list) return;
-  const items = loadStrikeQueryHistory();
-  list.innerHTML = items.map((q) => `<option value="${String(q).replace(/"/g, '&quot;')}"></option>`).join('');
+  list.innerHTML = loadStrikeQueryHistory()
+    .map((q) => `<option value="${String(q).replace(/"/g, '&quot;')}"></option>`).join('');
 }
 
 function scDomClass(side) {
@@ -910,165 +352,340 @@ function scLegRow(leg) {
     <td>${leg.bid != null ? Number(leg.bid).toFixed(2) : '—'}×${fmtNum(leg.bid_qty)}</td>
     <td>${leg.ask != null ? Number(leg.ask).toFixed(2) : '—'}×${fmtNum(leg.ask_qty)}</td>
     <td class="${scDomClass(d.side)}">${d.label || leg.domination_label || '—'}${d.ratio != null ? ` (${d.ratio}×)` : ''}</td>
-    <td>${fmtNum(leg.oi)}</td>
-    <td>${scFmtChg(leg.oi_chg)}</td>
     <td>${fmtNum(leg.volume)}</td>
     <td>${leg.iv != null ? leg.iv : '—'}</td>
     <td>${leg.moneyness || '—'}</td>
     <td>${flow}</td>
   </tr>`;
 }
-function scFlowPlainForBuyer(side, code) {
-  // Captions for an option BUYER (which side is friendlier to buy)
-  const map = {
-    CE: {
-      writing: 'CE writers dumping premium — bad for CE buyers; prefer PE',
-      long_buildup: 'CE buyers in control (OI↑ premium↑) — favours buying CE',
-      long_unwinding: 'CE longs exiting (OI↓ premium↓) — not favours CE buyers',
-      short_covering: 'CE shorts covering (OI↓ premium↑) — favours buying CE',
-      flat: 'CE flow flat for buyers',
-      unknown: 'CE buyer edge unclear',
-    },
-    PE: {
-      writing: 'PE writers dumping premium — bad for PE buyers; prefer CE',
-      long_buildup: 'PE buyers in control (OI↑ premium↑) — favours buying PE',
-      long_unwinding: 'PE longs exiting (OI↓ premium↓) — not favours PE buyers',
-      short_covering: 'PE shorts covering (OI↓ premium↑) — favours buying PE',
-      flat: 'PE flow flat for buyers',
-      unknown: 'PE buyer edge unclear',
-    },
-  };
-  return (map[side] && map[side][code]) || `${side} flow ${code || '—'}`;
+
+const SC_OI_SNAP_KEY = 'mydesk_strike_oi_snap_v1';
+const SC_BAND_SNAP_KEY = 'mydesk_band_snap_v1';
+function scOiSnapKey(d) {
+  return `${d.symbol || ''}|${d.expiry || ''}|${d.strike}`;
 }
-function scFlowShort(leg) {
-  if (!leg) return '—';
-  const code = (leg.flow && leg.flow.code) || 'unknown';
-  const detail = (leg.flow && leg.flow.detail) || '';
-  const name = ({
-    writing: 'Writing',
-    long_buildup: 'Long buildup',
-    long_unwinding: 'Long unwinding',
-    short_covering: 'Short covering',
-    flat: 'Flat',
-    unknown: '—',
-  })[code] || code;
-  return detail ? `${name} (${detail})` : name;
+function loadScOiSnap(key) {
+  try {
+    const raw = localStorage.getItem(SC_OI_SNAP_KEY);
+    if (!raw) return null;
+    const obj = JSON.parse(raw);
+    if (!obj || obj.day !== scIstDayKey() || !obj.map) return null;
+    return obj.map[key] || null;
+  } catch (e) { return null; }
 }
-function scBuyerScore(side, code) {
-  // + = favours buying that side; − = against buying that side
-  if (side === 'CE') {
-    if (code === 'long_buildup') return 2;
-    if (code === 'short_covering') return 2;
-    if (code === 'writing') return -2;
-    if (code === 'long_unwinding') return -2;
-  } else if (side === 'PE') {
-    if (code === 'long_buildup') return 2;
-    if (code === 'short_covering') return 2;
-    if (code === 'writing') return -2;
-    if (code === 'long_unwinding') return -2;
-  }
-  return 0;
+function saveScOiSnap(key, ceOi, peOi, meta) {
+  try {
+    const day = scIstDayKey();
+    let obj = { day, map: {} };
+    try {
+      const raw = localStorage.getItem(SC_OI_SNAP_KEY);
+      if (raw) {
+        const prev = JSON.parse(raw);
+        if (prev && prev.day === day && prev.map) obj = prev;
+      }
+    } catch (e) { /* ignore */ }
+    obj.map[key] = { ce_oi: ceOi, pe_oi: peOi, at: meta || new Date().toISOString() };
+    localStorage.setItem(SC_OI_SNAP_KEY, JSON.stringify(obj));
+  } catch (e) { /* ignore */ }
 }
-function scFavourCaption(d) {
-  const legs = d.legs || {};
-  const ce = legs.CE;
-  const pe = legs.PE;
-  const el = $('scFavour');
-  el.classList.remove('ce', 'pe', 'mixed');
-  if (!ce && !pe) {
-    el.style.display = 'none';
-    el.textContent = '';
+function loadBandSnap(symbol, expiry) {
+  try {
+    const raw = localStorage.getItem(SC_BAND_SNAP_KEY);
+    if (!raw) return null;
+    const obj = JSON.parse(raw);
+    if (!obj || obj.day !== scIstDayKey() || !obj.map) return null;
+    return obj.map[`${symbol}|${expiry}`] || null;
+  } catch (e) { return null; }
+}
+function saveBandSnap(symbol, expiry, rows, at) {
+  try {
+    const day = scIstDayKey();
+    let obj = { day, map: {} };
+    try {
+      const raw = localStorage.getItem(SC_BAND_SNAP_KEY);
+      if (raw) {
+        const prev = JSON.parse(raw);
+        if (prev && prev.day === day && prev.map) obj = prev;
+      }
+    } catch (e) { /* ignore */ }
+    const m = {};
+    (rows || []).forEach((r) => {
+      m[String(r.strike)] = { ce_oi: r.ce_oi, pe_oi: r.pe_oi };
+    });
+    obj.map[`${symbol}|${expiry}`] = { at: at || '', strikes: m };
+    localStorage.setItem(SC_BAND_SNAP_KEY, JSON.stringify(obj));
+  } catch (e) { /* ignore */ }
+}
+function bandRowsHtml(rows, centre, prevMap) {
+  return (rows || []).map((r) => {
+    const k = r.strike;
+    const isC = centre != null && Math.abs(Number(k) - Number(centre)) < 0.01;
+    const ceOi = r.ce_oi;
+    const peOi = r.pe_oi;
+    let ceSnap = r.ce_chg_snap;
+    let peSnap = r.pe_chg_snap;
+    if (prevMap && prevMap[String(k)]) {
+      const p = prevMap[String(k)];
+      if (ceSnap == null && ceOi != null && p.ce_oi != null) ceSnap = Number(ceOi) - Number(p.ce_oi);
+      if (peSnap == null && peOi != null && p.pe_oi != null) peSnap = Number(peOi) - Number(p.pe_oi);
+    }
+    const pcrS = (ceOi > 0 && peOi != null) ? (Number(peOi) / Number(ceOi)).toFixed(2) : 'n/a';
+    return `<tr class="${isC ? 'centre' : ''}">
+      <td>${isC ? '★ ' : ''}${k}</td>
+      <td>${fmtNum(ceOi)}</td>
+      <td class="${chgClass(r.ce_chg_day)}">${fmtChg(r.ce_chg_day)}</td>
+      <td class="${chgClass(ceSnap)}">${fmtChg(ceSnap)}</td>
+      <td>${fmtNum(peOi)}</td>
+      <td class="${chgClass(r.pe_chg_day)}">${fmtChg(r.pe_chg_day)}</td>
+      <td class="${chgClass(peSnap)}">${fmtChg(peSnap)}</td>
+      <td>${pcrS}</td>
+    </tr>`;
+  }).join('') || '<tr><td colspan="8">No strike data</td></tr>';
+}
+function renderScOiRow(d) {
+  const band = d.band;
+  if (band && Array.isArray(band.strikes) && band.strikes.length) {
+    const centre = band.centre_strike ?? d.strike;
+    const sym = band.symbol || d.symbol || '';
+    const exp = band.expiry || d.expiry || '';
+    const prev = loadBandSnap(sym, exp);
+    const prevMap = prev && prev.strikes ? prev.strikes : null;
+    $('scOiRows').innerHTML = bandRowsHtml(band.strikes, centre, prevMap);
+    const kind = (d.underlying_type === 'Indices') ? 'Index' : 'Stock';
+    $('scOiNote').textContent = prev
+      ? `${kind} · ${sym} ${exp} · spot ${d.spot ?? '—'} · ATM ${d.atm_strike ?? '—'} · ±${band.strike_range ?? 5} · Δsnap vs ${prev.at || 'earlier'}`
+      : `${kind} · ${sym} ${exp} · spot ${d.spot ?? '—'} · ATM ${d.atm_strike ?? '—'} · ±${band.strike_range ?? 5} · Δday = NSE; Δsnap after 2nd Check`;
+    saveBandSnap(sym, exp, band.strikes, d.fetched_at || d.chain_timestamp || '');
     return;
   }
+  const ce = (d.legs || {}).CE;
+  const pe = (d.legs || {}).PE;
+  const ceOi = ce && ce.oi != null ? Number(ce.oi) : null;
+  const peOi = pe && pe.oi != null ? Number(pe.oi) : null;
+  const ceDay = ce && ce.oi_chg != null ? Number(ce.oi_chg) : null;
+  const peDay = pe && pe.oi_chg != null ? Number(pe.oi_chg) : null;
+  const key = scOiSnapKey(d);
+  const prev = loadScOiSnap(key);
+  const ceSnap = (prev && ceOi != null && prev.ce_oi != null) ? (ceOi - Number(prev.ce_oi)) : null;
+  const peSnap = (prev && peOi != null && prev.pe_oi != null) ? (peOi - Number(prev.pe_oi)) : null;
+  const pcr = (ceOi > 0 && peOi != null) ? (peOi / ceOi).toFixed(2) : 'n/a';
+  $('scOiRows').innerHTML = `<tr class="centre">
+    <td>★ ${d.strike}</td>
+    <td>${fmtNum(ceOi)}</td>
+    <td class="${chgClass(ceDay)}">${fmtChg(ceDay)}</td>
+    <td class="${chgClass(ceSnap)}">${fmtChg(ceSnap)}</td>
+    <td>${fmtNum(peOi)}</td>
+    <td class="${chgClass(peDay)}">${fmtChg(peDay)}</td>
+    <td class="${chgClass(peSnap)}">${fmtChg(peSnap)}</td>
+    <td>${pcr}</td>
+  </tr>`;
+  $('scOiNote').textContent = prev
+    ? `Δsnap vs prior check (${prev.at || 'earlier today'}).`
+    : 'Δday = NSE session change. Δsnap needs a second Check on this strike today.';
+  saveScOiSnap(key, ceOi, peOi, d.fetched_at || d.chain_timestamp || '');
+}
 
-  // Buyer view: + = buy CE, − = buy PE
-  let score = 0;
-  const ranked = [];
-  function weigh(leg, side) {
-    if (!leg) return;
-    const code = (leg.flow && leg.flow.code) || '';
-    if (!code || code === 'unknown' || code === 'flat') return;
-    const oiChg = Math.abs(Number(leg.oi_chg) || 0);
-    const vol = Number(leg.volume) || 0;
-    const edge = scBuyerScore(side, code);
-    ranked.push({ side, code, w: oiChg * 1000 + vol, edge, leg });
-    // Map each side’s buyer-edge onto CE vs PE choice
-    if (side === 'CE') score += edge;
-    else score -= edge; // PE buyer-friendly → lean PE
+function scSetupLeanLabel(lean) {
+  const map = {
+    BUY_CE: 'Buy CE', BUY_PE: 'Buy PE',
+    AVOID_CE: 'Avoid CE', AVOID_PE: 'Avoid PE', WAIT: 'Wait',
+  };
+  return map[lean] || lean || 'Wait';
+}
+function scSetupClass(lean) {
+  if (lean === 'BUY_CE') return 'ce';
+  if (lean === 'BUY_PE') return 'pe';
+  if (String(lean || '').startsWith('AVOID')) return 'avoid';
+  return 'mixed';
+}
+function scRenderSetup(d) {
+  const setup = d.setup;
+  const el = $('scFavour');
+  if (!setup) return false;
+  el.classList.remove('ce', 'pe', 'mixed', 'avoid');
+  const lean = setup.lean || 'WAIT';
+  const side = setup.lean_side;
+  const pack = (side && setup[side]) ? setup[side] : null;
+  const pa = setup.price_action || {};
+  el.classList.add(scSetupClass(lean));
+
+  const grid = [];
+  grid.push(`<div><div class="k">Spot → strike</div><div class="v">${pa.spot ?? '—'} → ${pa.strike ?? d.strike}` +
+    (pa.points_to_strike != null ? ` (${pa.points_to_strike > 0 ? '+' : ''}${pa.points_to_strike} pts / ${pa.pct_to_strike}%)` : '') +
+    ` · ${pa.reach || '—'}</div></div>`);
+  if (pa.day_high != null || pa.day_low != null || pa.day_change_pct != null) {
+    grid.push(`<div><div class="k">Price action</div><div class="v">` +
+      (pa.day_change_pct != null ? `Day ${pa.day_change_pct > 0 ? '+' : ''}${pa.day_change_pct}%` : 'Day —') +
+      (pa.day_high != null ? ` · H ${pa.day_high}` : '') +
+      (pa.day_low != null ? ` · L ${pa.day_low}` : '') +
+      (pa.near_day_high ? ' · near high' : '') +
+      (pa.near_day_low ? ' · near low' : '') +
+      `</div></div>`);
   }
-  weigh(ce, 'CE');
-  weigh(pe, 'PE');
-
-  // Mild L1 book tilt for buyers: bid-heavy = easier to buy; ask-heavy = chasing
-  function bookTilt(leg, side) {
-    if (!leg || !leg.near_touch) return;
-    const dom = (leg.domination && leg.domination.side) || '';
-    if (side === 'CE') {
-      if (dom === 'bid') score += 0.5;
-      else if (dom === 'ask') score -= 0.5;
-    } else {
-      if (dom === 'bid') score -= 0.5;
-      else if (dom === 'ask') score += 0.5;
-    }
-  }
-  bookTilt(ce, 'CE');
-  bookTilt(pe, 'PE');
-
-  ranked.sort((a, b) => b.w - a.w);
-  const top = ranked[0];
-
-  let lean = 'Mixed — no clear buy side';
-  let cls = 'mixed';
-  if (score >= 2) { lean = 'Buy CE'; cls = 'ce'; }
-  else if (score <= -2) { lean = 'Buy PE'; cls = 'pe'; }
-  else if (score > 0) { lean = 'Buy CE (mild)'; cls = 'ce'; }
-  else if (score < 0) { lean = 'Buy PE (mild)'; cls = 'pe'; }
-
-  let plain = 'Flows cancel out for an option buyer — wait for clearer OI.';
-  if (top) {
-    plain = scFlowPlainForBuyer(top.side, top.code);
-    if (lean.startsWith('Buy CE') && top.side === 'PE') {
-      plain = `Buy lean CE. Strongest OI tape: ${scFlowPlainForBuyer('PE', top.code)}`;
-    } else if (lean.startsWith('Buy PE') && top.side === 'CE') {
-      plain = `Buy lean PE. Strongest OI tape: ${scFlowPlainForBuyer('CE', top.code)}`;
-    } else if (lean.startsWith('Mixed') && top) {
-      plain = `Strongest OI tape: ${scFlowPlainForBuyer(top.side, top.code)}`;
-    }
+  if (pack && pack.present) {
+    grid.push(`<div><div class="k">${side} setup</div><div class="v">Score ${pack.score} (${pack.grade})` +
+      (pack.breakout_ready ? ' · breakout ready' : '') +
+      (pack.points_needed != null ? ` · ${pack.points_needed} pts needed` : '') +
+      `</div></div>`);
+    grid.push(`<div><div class="k">OI / book</div><div class="v">${pack.flow_label || '—'} · ${pack.domination_label || '—'} · liq ${pack.liquidity || '—'}</div></div>`);
+  } else {
+    const ce = setup.CE || {};
+    const pe = setup.PE || {};
+    grid.push(`<div><div class="k">CE / PE scores</div><div class="v">CE ${ce.score ?? '—'} (${ce.grade || '—'}) · PE ${pe.score ?? '—'} (${pe.grade || '—'})</div></div>`);
   }
 
-  const bits = [];
-  if (ce) {
-    const c = (ce.flow && ce.flow.code) || '';
-    const ceBuyer = scBuyerScore('CE', c);
-    const tag = ceBuyer > 0 ? 'helps CE buyer' : ceBuyer < 0 ? 'hurts CE buyer' : 'neutral';
-    bits.push(`CE: ${scFlowShort(ce)} → ${tag}`);
+  let checksHtml = '';
+  if (pack && Array.isArray(pack.checks) && pack.checks.length) {
+    checksHtml = `<ul class="sc-checks">${pack.checks.map((c) =>
+      `<li class="${c.ok ? 'ok' : 'bad'}">${c.ok ? '✓' : '✗'} ${c.text}</li>`
+    ).join('')}</ul>`;
   }
-  if (pe) {
-    const c = (pe.flow && pe.flow.code) || '';
-    const peBuyer = scBuyerScore('PE', c);
-    const tag = peBuyer > 0 ? 'helps PE buyer' : peBuyer < 0 ? 'hurts PE buyer' : 'neutral';
-    bits.push(`PE: ${scFlowShort(pe)} → ${tag}`);
-  }
+  const tips = Array.isArray(setup.tips) ? setup.tips : [];
+  const tipsHtml = tips.length
+    ? `<div class="sc-tips">${tips.map((t) => `· ${t}`).join('<br/>')}</div>`
+    : '';
 
-  el.classList.add(cls);
   el.style.display = 'block';
   el.innerHTML =
-    `<div class="lean">${lean}</div>` +
-    `<div class="plain">${plain}</div>` +
-    `<div class="bits">${bits.join(' · ')}</div>`;
+    `<div class="lean">${scSetupLeanLabel(lean)}</div>` +
+    `<div class="plain">${setup.headline || ''}</div>` +
+    `<div class="sc-setup-grid">${grid.join('')}</div>` +
+    checksHtml + tipsHtml;
+  return true;
 }
+function scFavourCaption(d) {
+  if (scRenderSetup(d)) return;
+  const el = $('scFavour');
+  el.style.display = 'none';
+  el.textContent = '';
+}
+
+function renderScCall(d) {
+  const box = $('scCallBox');
+  const callEl = $('scCall');
+  if (!d || !d.ok) {
+    box.classList.remove('show');
+    return;
+  }
+  const c = d.call || (d.setup && d.setup.call) || null;
+  box.classList.add('show');
+  if (!c) {
+    callEl.textContent = 'WAIT';
+    callEl.className = 'call wait';
+    $('scCallHeadline').textContent = (d.setup && d.setup.headline) || 'No call payload';
+    $('scCallTrend').textContent = '—';
+    $('scCallTrend').className = '';
+    $('scCallStrength').textContent = '—';
+    $('scCallScore').textContent = '—';
+    $('scCallPA').textContent = '—';
+    $('scCallReasons').innerHTML = '';
+    return;
+  }
+  const callTxt = c.call || 'WAIT';
+  callEl.textContent = callTxt;
+  callEl.className = 'call ' + (callTxt === 'BUY CE' ? 'ce' : callTxt === 'BUY PE' ? 'pe' : 'wait');
+  $('scCallHeadline').textContent = c.headline || '';
+  const trend = c.trend || 'Sideways';
+  const trendEl = $('scCallTrend');
+  trendEl.textContent = `${trend}${c.trend_detail ? ' — ' + c.trend_detail : ''}`;
+  trendEl.className = trend === 'Bullish' ? 'trend-bull' : trend === 'Bearish' ? 'trend-bear' : 'trend-side';
+  $('scCallStrength').textContent = c.strength || '—';
+  const sc = c.score != null ? c.score : '—';
+  $('scCallScore').textContent = `${sc} (CE ${c.ce_score ?? '—'} / PE ${c.pe_score ?? '—'})`;
+  $('scCallPA').textContent = c.price_action_summary || '—';
+  const reasons = Array.isArray(c.reasons) ? c.reasons : [];
+  $('scCallReasons').innerHTML = reasons.map((r) => `<li>${r}</li>`).join('');
+}
+
+function scFmtPx(v) {
+  if (v == null || v === '') return '—';
+  const n = Number(v);
+  if (Number.isNaN(n)) return '—';
+  return n.toFixed(2);
+}
+function scDomLegLine(pack) {
+  if (!pack) return '—';
+  const ratio = pack.ratio != null ? ` (${pack.ratio}×)` : '';
+  const book = `${scFmtPx(pack.bid)}×${fmtNum(pack.bid_qty)} / ${scFmtPx(pack.ask)}×${fmtNum(pack.ask_qty)}`;
+  return `<span class="${scDomClass(pack.side)}">${pack.label || '—'}${ratio}</span> · ${book}`;
+}
+function renderScDomination(d) {
+  const dom = d.domination;
+  if (!dom) {
+    $('scDomBias').textContent = '—';
+    $('scDomCe').textContent = '—';
+    $('scDomPe').textContent = '—';
+    $('scDomOrder').textContent = '—';
+    $('scDomNote').textContent = '';
+    return;
+  }
+  const biasEl = $('scDomBias');
+  biasEl.textContent = dom.bias || '—';
+  biasEl.className = dom.bias_side === 'CE' ? 'bias-ce' : dom.bias_side === 'PE' ? 'bias-pe' : 'bias-mix';
+  $('scDomCe').innerHTML = scDomLegLine(dom.CE);
+  $('scDomPe').innerHTML = scDomLegLine(dom.PE);
+  const tipLeg = (dom.bias_side && dom[dom.bias_side]) ? dom[dom.bias_side]
+    : (dom.CE || dom.PE);
+  $('scDomOrder').textContent = tipLeg
+    ? `${tipLeg.order_prefer || '—'} · block ${tipLeg.order_block || '—'} · BAG ${tipLeg.bag ?? '—'} / FAG ${tipLeg.fag ?? '—'}`
+    : '—';
+  const bits = Array.isArray(dom.bits) ? dom.bits.join(' · ') : '';
+  $('scDomNote').textContent = [bits, dom.note].filter(Boolean).join(' — ');
+}
+function renderScPremium(d) {
+  const prem = d.premium;
+  if (!prem) {
+    $('scPremMove').textContent = '—';
+    $('scPremCe').textContent = '—';
+    $('scPremPe').textContent = '—';
+    $('scPremUp').textContent = '—';
+    $('scPremDn').textContent = '—';
+    $('scPremNote').textContent = '';
+    return;
+  }
+  const ce = (prem.legs || {}).CE;
+  const pe = (prem.legs || {}).PE;
+  $('scPremMove').textContent = prem.move_label || '—';
+  $('scPremCe').innerHTML = ce
+    ? `${scFmtPx(ce.ltp)} ${scFmtChg(ce.ltp_chg)} · Δ≈${ce.approx_delta} · ${ce.moneyness || ''}`
+    : '—';
+  $('scPremPe').innerHTML = pe
+    ? `${scFmtPx(pe.ltp)} ${scFmtChg(pe.ltp_chg)} · Δ≈${pe.approx_delta} · ${pe.moneyness || ''}`
+    : '—';
+  const upBits = [];
+  if (ce) upBits.push(`CE ~${ce.est_pnl_spot_up > 0 ? '+' : ''}${ce.est_pnl_spot_up}`);
+  if (pe) upBits.push(`PE ~${pe.est_pnl_spot_up > 0 ? '+' : ''}${pe.est_pnl_spot_up}`);
+  const dnBits = [];
+  if (ce) dnBits.push(`CE ~${ce.est_pnl_spot_down > 0 ? '+' : ''}${ce.est_pnl_spot_down}`);
+  if (pe) dnBits.push(`PE ~${pe.est_pnl_spot_down > 0 ? '+' : ''}${pe.est_pnl_spot_down}`);
+  $('scPremUp').textContent = upBits.join(' · ') || '—';
+  $('scPremDn').textContent = dnBits.join(' · ') || '—';
+  $('scPremNote').textContent = prem.note || '';
+}
+function renderScExtras(d) {
+  const panel = $('scExtraPanels');
+  if (!d || !d.ok) {
+    panel.style.display = 'none';
+    return;
+  }
+  panel.style.display = 'grid';
+  renderScDomination(d);
+  renderScPremium(d);
+}
+
 async function strikeCheck() {
   const query = ($('scQuery').value || '').trim();
   $('scError').style.display = 'none';
   $('scError').textContent = '';
   if (!query) {
     $('scError').style.display = 'block';
-    $('scError').textContent = 'Try: hdfc dec 870   or   nifty 15th dec 25600';
+    $('scError').textContent = 'Try: nifty 25900   or   hdfc dec 870   or   swiggy dec 240';
     return;
   }
   $('scCheckBtn').disabled = true;
   $('scMeta').textContent = `Fetching “${query}”…`;
   $('scFavour').style.display = 'none';
+  $('scCallBox').classList.remove('show');
   try {
     const r = await fetch('/api/strike-check', {
       method: 'POST',
@@ -1087,24 +704,41 @@ async function strikeCheck() {
       $('scError').textContent = msg;
       $('scMeta').textContent = '';
       $('scFavour').style.display = 'none';
-      $('scRows').innerHTML = '<tr><td colspan="12" style="text-align:left;color:var(--muted)">No data</td></tr>';
+      $('scOiNote').textContent = '';
+      $('scOiRows').innerHTML = '<tr><td colspan="8" style="text-align:left;color:var(--muted)">No data</td></tr>';
+      $('scRows').innerHTML = '<tr><td colspan="10" style="text-align:left;color:var(--muted)">No data</td></tr>';
+      renderScExtras(null);
+      renderScCall(null);
       return;
     }
-    const parsed = d.parsed || {};
+    const kind = d.underlying_type === 'Indices' ? 'Index' : 'Stock';
+    const setupLean = (d.setup && d.setup.lean) ? scSetupLeanLabel(d.setup.lean) : '';
+    const callTxt = (d.call && d.call.call) || '';
+    const trendTxt = (d.call && d.call.trend) || '';
     $('scMeta').textContent =
-      `${d.symbol} ${d.strike} ${d.side}` +
-      (parsed.expiry || d.expiry ? ` · ${d.expiry}` : '') +
-      ` · spot ${d.spot ?? '—'} · ATM ${d.atm_strike ?? '—'} · NSE ${d.chain_timestamp || '—'} · ${d.fetched_at || ''}`;
+      `${kind} · ${d.symbol} ${d.strike} ${d.side}` +
+      (d.expiry ? ` · ${d.expiry}` : '') +
+      ` · spot ${d.spot ?? '—'} · ATM ${d.atm_strike ?? '—'}` +
+      (callTxt ? ` · ${callTxt}` : (setupLean ? ` · ${setupLean}` : '')) +
+      (trendTxt ? ` · ${trendTxt}` : '') +
+      (d.domination && d.domination.bias ? ` · ${d.domination.bias}` : '') +
+      ` · ${d.fetched_at || ''}`;
     rememberStrikeQuery(query);
+    renderScCall(d);
+    renderScOiRow(d);
     const legs = d.legs || {};
     const rows = ['CE', 'PE'].map((s) => scLegRow(legs[s])).filter(Boolean).join('');
-    $('scRows').innerHTML = rows || '<tr><td colspan="12" style="text-align:left;color:var(--muted)">No legs</td></tr>';
+    $('scRows').innerHTML = rows || '<tr><td colspan="10" style="text-align:left;color:var(--muted)">No legs</td></tr>';
     scFavourCaption(d);
+    renderScExtras(d);
   } catch (e) {
     $('scError').style.display = 'block';
     $('scError').textContent = String(e);
     $('scMeta').textContent = '';
     $('scFavour').style.display = 'none';
+    $('scOiNote').textContent = '';
+    renderScExtras(null);
+    renderScCall(null);
   } finally {
     $('scCheckBtn').disabled = false;
   }
@@ -1113,25 +747,7 @@ $('scCheckBtn').onclick = () => { strikeCheck(); };
 $('scQuery').addEventListener('keydown', (e) => { if (e.key === 'Enter') strikeCheck(); });
 $('scQuery').addEventListener('focus', () => { renderStrikeQueryDatalist(); });
 renderStrikeQueryDatalist();
-function openWhyModal() { $('whyModal').classList.add('open'); }
-function closeWhyModal() { $('whyModal').classList.remove('open'); }
-$('whyCallBtn').onclick = openWhyModal;
-$('whyModalClose').onclick = closeWhyModal;
-$('whyModal').onclick = (e) => { if (e.target === $('whyModal')) closeWhyModal(); };
-document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeWhyModal(); });
-// Load cached state; if idle/empty, fetch once automatically (still no timed polling)
-(async () => {
-  const me = await ensureAuth();
-  if (!me) return;
-  await load();
-  const idle = !$('call') || $('call').textContent === 'WAIT';
-  const noSpot = ($('meta').textContent || '').includes('Spot —')
-    || ($('meta').textContent || '').includes('Click Refresh');
-  const strength = ($('strength').textContent || '').trim();
-  if (noSpot || (idle && (strength === 'Idle' || strength === '—' || strength === ''))) {
-    await refreshNow();
-  }
-})();
+(async () => { await ensureAuth(); })();
 </script>
 </body>
 </html>
